@@ -361,7 +361,9 @@ Fehler und Wünsche gern als Issue melden.
 
 ## Lizenz und Danksagung
 
-**DOpusMac steht unter der [GNU General Public License Version 3](LICENSE) (GPL v3).** Der Quelltext darf unter den Bedingungen dieser Lizenz verwendet, verändert und weitergegeben werden; es gibt keine Gewährleistung.
+Copyright (C) 2026 Michael Braun
+
+**DOpusMac steht unter der [GNU General Public License Version 3](LICENSE) (GPL v3).** Der Quelltext darf unter den Bedingungen dieser Lizenz verwendet, verändert und weitergegeben werden; es gibt keine Gewährleistung. Dieses Programm ist freie Software: Du kannst es unter den Bedingungen der GNU General Public License, wie von der Free Software Foundation veröffentlicht, weitergeben und/oder verändern, entweder gemäß Version 3 der Lizenz oder (nach deiner Wahl) jeder späteren Version.
 
 * **Vorbild:** *Directory Opus 4* von Jonathan Potter (Copyright 1993–2000), die GPL-Release-Version 4.12 und ihre Weiterentwicklung 4.16 von Jacek Rzeuski und weiteren Mitwirkenden. Der Quelltext des Amiga-Programms steht unter der GPL.
 * **Schrift:** *Topaz Unicode* von Screwtapello (ISC-Lizenz, siehe [FONT-LICENSE.txt](FONT-LICENSE.txt)), zu einer 8×8-Bitmaptabelle umgerechnet.
