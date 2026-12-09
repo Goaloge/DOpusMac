@@ -142,7 +142,7 @@ Die Bank enthält 6 × 7 Knöpfe. Ein Knopf hat einen Linksklick- und optional e
 | **GetSizes** | berechnet Verzeichnisgrößen |
 | **Run** | Programm/Befehl starten |
 
-Das Icon ist dem Boxcover der Originalschachtel nachempfunden und frei neu gezeichnet (`tools/make-icon.swift`).
+Das App-Icon stammt von Michael Braun.
 
 Die Knöpfe lassen sich unter *Konfiguration → Knöpfe* frei umbelegen.
 
