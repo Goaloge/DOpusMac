@@ -88,7 +88,10 @@ enum Fmt {
         case "Größe": return e.isDir ? (e.sized && e.size > 0 ? (kmg[side] ? Lister.formatK(e.size) : String(e.size)) : "") : (kmg[side] ? Lister.formatK(e.size) : String(e.size))
         case "Schutzbits":
             let p = e.perm
-            return String((0..<9).map { i in ((p >> (8 - i)) & 1) == 1 ? Array("rwxrwxrwx")[i] : "-" })
+            let letters: [Character] = Array("rwxrwxrwx")
+            var bits = ""
+            for i in 0..<9 { bits.append(((p >> (8 - i)) & 1) == 1 ? letters[i] : "-") }
+            return bits
         case "Datumsstempel": return dateText(e.date, names: true) + " " + timeText(e.date, seconds: false)
         case "Dateityp": return e.isDir ? "Dir" : (e.ext.isEmpty ? "File" : e.ext.uppercased())
         default: return ""
