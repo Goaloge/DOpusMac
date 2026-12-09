@@ -40,6 +40,18 @@ Der Stand ist ein **funktionsfähiger Prototyp (Version 0.1.0)**: Das Hauptfenst
 
 ## Installieren und starten
 
+### Fertige App herunterladen
+
+Unter [Releases](https://github.com/Goaloge/DOpusMac/releases/latest) liegt `DOpusMac-macOS.zip` (Apple Silicon, macOS 13+), gebaut von GitHub Actions aus dem Quelltext. Die App ist **nicht notarisiert**. Nach dem Entpacken einmal per Rechtsklick auf `DOpusMac.app` → „Öffnen“ starten, oder im Terminal:
+
+```bash
+xattr -dr com.apple.quarantine DOpusMac.app
+```
+
+Die Prüfsumme steht in `DOpusMac-macOS.zip.sha256` (`shasum -a 256 DOpusMac-macOS.zip`).
+
+### Selbst bauen
+
 **Voraussetzungen:** macOS 13 oder neuer, Xcode 15 oder die Swift-Kommandozeilenwerkzeuge (Swift 5.9+). Keine weiteren Abhängigkeiten.
 
 ```bash
