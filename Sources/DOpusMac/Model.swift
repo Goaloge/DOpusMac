@@ -282,6 +282,16 @@ final class AppState {
             let urls = l.selected.sorted().filter { !l.entries[$0].isDir }.map { l.url.appendingPathComponent(l.entries[$0].name) }
             let imgs = urls.filter { NSImage(contentsOf: $0) != nil }
             if imgs.isEmpty { urls.forEach { NSWorkspace.shared.open($0) } } else { ShowWin.start(imgs) }
+        case "New File":
+            // Rechtsklick auf Edit (Handbuch „New File“): nach einem Dateinamen fragen, leere Datei anlegen und im Texteditor öffnen
+            guard let n0 = Dialogs.ask("", "Dateinamen für die neue Datei eingeben:", "") else { break }
+            let n = n0.trimmingCharacters(in: .whitespaces)
+            guard !n.isEmpty, !n.contains("/") else { if !n.isEmpty { opusError("Ungültiger Dateiname: \(n)") }; break }
+            let u = l.url.appendingPathComponent(n)
+            if FileManager.default.fileExists(atPath: u.path) { opusError("\"\(n)\" existiert bereits"); break }
+            guard FileManager.default.createFile(atPath: u.path, contents: Data()) else { opusError("Datei konnte nicht angelegt werden: \(n)"); break }
+            l.read(); status = "Datei angelegt: \(n)"
+            let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/open"); p.arguments = ["-t", u.path]; try? p.run()
         case "Edit", "Play", "Print":
             for i in l.selected.sorted() where !l.entries[i].isDir {
                 NSWorkspace.shared.open(l.url.appendingPathComponent(l.entries[i].name))
