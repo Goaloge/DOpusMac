@@ -1,0 +1,51 @@
+name: Build und Release
+
+# Baut bei jedem Push auf main (Test) und bei einem Tag v* (Release mit Download der App als ZIP).
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Swift-Version
+        run: swift --version
+
+      - name: Selbsttest (Debug-Build)
+        run: |
+          swift build
+          .build/debug/DOpusMac --selftest | tail -3
+
+      - name: App-Paket bauen
+        run: ./make-app.sh
+
+      - name: ZIP erzeugen
+        run: |
+          cd build
+          ditto -c -k --keepParent DOpusMac.app DOpusMac-macOS.zip
+          shasum -a 256 DOpusMac-macOS.zip | tee DOpusMac-macOS.zip.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DOpusMac-macOS
+          path: |
+            build/DOpusMac-macOS.zip
+            build/DOpusMac-macOS.zip.sha256
+
+      - name: Release veröffentlichen
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" \
+            build/DOpusMac-macOS.zip build/DOpusMac-macOS.zip.sha256 \
+            --title "DOpusMac ${{ github.ref_name }}" \
+            --notes "Inoffizieller Nachbau von Directory Opus 4 für macOS. Die App ist nur ad-hoc signiert und nicht notarisiert: Nach dem Entpacken per Rechtsklick auf DOpusMac.app → „Öffnen“ starten (oder im Terminal: xattr -dr com.apple.quarantine DOpusMac.app). Lizenz: GPL v3."
