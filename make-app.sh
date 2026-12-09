@@ -7,11 +7,14 @@ APP="build/DOpusMac.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/DOpusMac "$APP/Contents/MacOS/DOpusMac"
+mkdir -p "$APP/Contents/Resources"
+cp resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleName</key><string>DOpusMac</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
+<key>CFBundleName</key><string>DOpusMac</string>
   <key>CFBundleDisplayName</key><string>DOpusMac</string>
   <key>CFBundleIdentifier</key><string>local.dopus.mac</string>
   <key>CFBundleExecutable</key><string>DOpusMac</string>

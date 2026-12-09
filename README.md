@@ -1,5 +1,7 @@
 # DOpusMac
 
+<img src="docs/icon.png" width="128" align="right" alt="DOpusMac-Icon">
+
 **Ein pixelgenauer Nachbau des Amiga-Dateimanagers „Directory Opus 4“ für macOS** – in Swift/AppKit, ohne Fremdbibliotheken. Das Programm sieht aus wie das Original (Topaz-8-Schrift, Amiga-Palette, 4:3-Seitenverhältnis, Knopfbank, zwei Lister) und bildet die Funktionen auf den Mac ab: Papierkorb statt Löschen, Terminal statt Shell, AppleScript statt ARexx, `diskutil` statt Format/Relabel.
 
 ![Hauptfenster von DOpusMac](docs/screenshots/01-hauptfenster.png)
@@ -130,12 +132,17 @@ Die Bank enthält 6 × 7 Knöpfe. Ein Knopf hat einen Linksklick- und optional e
 | **Encrypt** | Datei mit Passwort verschlüsseln |
 | **Read / Hex Read / ANSI Read** | Textanzeige, Hex-Ansicht und ANSI-Anzeige im eigenen Viewer |
 | **Show / Play / Edit / Print** | Bild anzeigen, Klang abspielen, Datei bearbeiten, drucken (über die Standardprogramme des Mac) |
+| **Copy As / Move As / Clone** (rechte Taste) | Kopieren/Verschieben unter neuem Namen bzw. Kopie im selben Verzeichnis; der Name wird je Eintrag erfragt |
+| **New File** (rechte Taste auf Edit) | neue leere Datei anlegen und im Texteditor öffnen |
+| **Loop Play** (rechte Taste) | Audiodateien in Endlosschleife abspielen (`afplay`), nochmal klicken beendet |
 | **Search** | Dateien nach Namen und Inhalt durchsuchen, mit Fortschrittsfenster |
 | **Hunt** | Datei per Muster im ganzen Verzeichnisbaum suchen, pro Treffer „Dorthin springen?“ |
 | **Assign** | aktuelles Verzeichnis unter einem kurzen Laufwerksnamen verfügbar machen (Symlink in `~/Assigns`); ein zweites Assign entfernt es wieder |
 | **Check Fit** | prüft, ob die Auswahl auf den Zieldatenträger passt |
 | **GetSizes** | berechnet Verzeichnisgrößen |
 | **Run** | Programm/Befehl starten |
+
+Das Icon ist dem Boxcover der Originalschachtel nachempfunden und frei neu gezeichnet (`tools/make-icon.swift`).
 
 Die Knöpfe lassen sich unter *Konfiguration → Knöpfe* frei umbelegen.
 

@@ -112,6 +112,7 @@ final class AppState {
     var searchQuery = ""
     var huntPattern = ""
     var lastAppleScript = ""
+    var loopProcess: Process?
     var searchOpts = [true, false, false]
     var editFresh = false     // erste Eingabe ersetzt den ganzen Pfad
     var drives: [(label: String, url: URL)] = []
@@ -178,6 +179,11 @@ final class AppState {
         case "Root": l.enter(URL(fileURLWithPath: "/")); updateStatus()
         case "Copy": l.lastSel = Set(names()); transfer(move: false)
         case "Move": l.lastSel = Set(names()); transfer(move: true)
+        case "Copy As": copyAs(move: false)
+        case "Move As": copyAs(move: true)
+        case "Clone": copyAs(move: false, clone: true)
+        case "Loop Play": loopPlay()
+        case "Add Icon": status = "Add Icon: am Mac gibt es keine .info-Piktogramme – ohne Wirkung"
         case "Makedir": makeDir()
         case "DELETE": l.lastSel = Set(names()); trash()
         case "Rename": rename()
