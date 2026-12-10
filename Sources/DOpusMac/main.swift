@@ -579,6 +579,23 @@ if args.contains("--selftest") {
         check("EN Duplikate geändert", EnDuplicates.safeToTrash(g, marked: [g[0][1]]) == nil && fm.fileExists(atPath: y.path))
         try? fm.removeItem(at: td)
     }
+    do {
+        let td = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("dopus-views-\(getpid())"), fm = FileManager.default
+        try! fm.createDirectory(at: td.appendingPathComponent("a/b"), withIntermediateDirectories: true)
+        for p in ["x.txt", "a/y.txt", "a/b/z.txt", "a/.h"] { try! "1".write(to: td.appendingPathComponent(p), atomically: true, encoding: .utf8) }
+        check("EN flache Ansicht", EnFlat.scan(td, hidden: false).paths.sorted() == ["a/b/z.txt", "a/y.txt", "x.txt"] && EnFlat.scan(td, hidden: true).paths.count == 4)
+        let f = td.appendingPathComponent("x.txt")
+        try? (f as NSURL).setResourceValue(["Eigenes"], forKey: .tagNamesKey)
+        try! EnLabel.set(EnLabel.number("rot")!, f)
+        check("EN Farbmarke", EnLabel.get(f) == 6 && EnMeta.tags(f).contains("Eigenes"))
+        try! EnLabel.set(0, f)
+        check("EN Farbmarke entfernen", EnLabel.get(f) == 0 && EnMeta.tags(f) == ["Eigenes"])
+        var s = EnSettings(); s.folderViews[td.path] = EnFolderView(columns: ["kind"], sortKey: "date", ascending: false, icons: true); s.thumbSize = 160
+        let back = try? JSONDecoder().decode(EnSettings.self, from: JSONEncoder().encode(s))
+        check("EN Ordneransicht speichern", back == s && back?.shared.folderViews == s.folderViews)
+        check("EN Ansichtsbefehle", EnCommand("Label COLOR=Grün")?.args["COLOR"] == "Grün" && EnCommand("Thumbnails SIZE=160") != nil && EnLabel.number("pink") == nil)
+        try? fm.removeItem(at: td)
+    }
     check("EN neue Befehle", ["ToggleMeta", "ToggleUtility", "ToggleDualTree", "Swap", "Duplicate", "Search"].allSatisfy { EnCommand($0) != nil })
     try? en_efm.removeItem(at: en_ed)
     print(fails == 0 ? "ALLE OK" : "\(fails) FEHLER"); exit(fails == 0 ? 0 : 1)

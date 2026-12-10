@@ -7,6 +7,7 @@ struct EnItem {
     let size: Int
     let date: Date
     let kind: String
+    var label = 0
 }
 
 /// Tabelle und Symbolansicht melden Tasten und Klicks an ihren Lister.
@@ -25,13 +26,16 @@ final class EnGrid: NSCollectionView {
     override func mouseDown(with e: NSEvent) { window?.makeFirstResponder(self); super.mouseDown(with: e); if e.clickCount == 2 { onDouble?() } }
 }
 final class EnCell: NSCollectionViewItem {
+    var thumbKey = ""
+    private var side: [NSLayoutConstraint] = []
+    var imageSize: CGFloat = 48 { didSet { side.forEach { $0.constant = imageSize } } }
     override func loadView() {
         let v = NSView(); v.wantsLayer = true; v.layer?.cornerRadius = 6
         let i = NSImageView(); let t = NSTextField(labelWithString: "")
         i.imageScaling = .scaleProportionallyUpOrDown; t.alignment = .center; t.lineBreakMode = .byTruncatingMiddle
         for s in [i, t] as [NSView] { s.translatesAutoresizingMaskIntoConstraints = false; v.addSubview(s) }
-        NSLayoutConstraint.activate([i.topAnchor.constraint(equalTo: v.topAnchor, constant: 4), i.centerXAnchor.constraint(equalTo: v.centerXAnchor),
-            i.widthAnchor.constraint(equalToConstant: 48), i.heightAnchor.constraint(equalToConstant: 48),
+        side = [i.widthAnchor.constraint(equalToConstant: imageSize), i.heightAnchor.constraint(equalToConstant: imageSize)]
+        NSLayoutConstraint.activate(side + [i.topAnchor.constraint(equalTo: v.topAnchor, constant: 4), i.centerXAnchor.constraint(equalTo: v.centerXAnchor),
             t.topAnchor.constraint(equalTo: i.bottomAnchor, constant: 3), t.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 2),
             t.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -2)])
         view = v; imageView = i; textField = t
@@ -40,7 +44,7 @@ final class EnCell: NSCollectionViewItem {
     override var isSelected: Bool { didSet { view.layer?.backgroundColor = isSelected ? selColor.cgColor : nil } }
 }
 
-final class EnPane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSCollectionViewDataSource, NSCollectionViewDelegate, NSSearchFieldDelegate {
+final class EnPane: NSView, NSMenuDelegate, NSTableViewDataSource, NSTableViewDelegate, NSCollectionViewDataSource, NSCollectionViewDelegate, NSSearchFieldDelegate {
     weak var owner: EnController?
     let side: Int
     var tabs: [URL]
@@ -51,6 +55,12 @@ final class EnPane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSCollec
     private let scroll = NSScrollView(), tabBar = NSStackView(), crumbs = NSStackView(), filter = NSSearchField(), status = NSTextField(labelWithString: ""), badge = NSTextField(labelWithString: "")
     var url: URL { tabs[tab] }
     private var s: EnSettings { owner!.settings }
+    var flat = false
+    private var flatCut = false, scan = 0, applying = false
+    private var plainSort: [NSSortDescriptor] = []     // Sortierung für Ordner ohne eigene Ansicht
+    var folderView: EnFolderView? { owner?.settings.folderViews[url.path] }
+    var icons: Bool { owner != nil && (folderView?.icons ?? s.iconView[side]) }
+    var columns: [String] { folderView?.columns ?? s.columns }
     static let df: DateFormatter = { let f = DateFormatter(); f.dateStyle = .medium; f.timeStyle = .short; f.doesRelativeDateFormatting = true; return f }()
 
     init(owner: EnController, side: Int) {
@@ -75,6 +85,8 @@ final class EnPane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSCollec
         let crumbRow = NSStackView(views: [crumbs, NSView()]); crumbRow.edgeInsets = NSEdgeInsets(top: 0, left: 8, bottom: 0, right: 8); path.edgeInsets = NSEdgeInsets(top: 2, left: 8, bottom: 2, right: 8)
         tabBar.spacing = 2; tabBar.edgeInsets = NSEdgeInsets(top: 4, left: 4, bottom: 0, right: 4)
         table.dataSource = self; table.delegate = self; table.allowsMultipleSelection = true; table.target = self; table.doubleAction = #selector(openClicked)
+        let rowMenu = NSMenu(); rowMenu.delegate = self; table.menu = rowMenu
+        let headMenu = NSMenu(); headMenu.delegate = self; table.headerView?.menu = headMenu
         table.registerForDraggedTypes([.fileURL]); table.setDraggingSourceOperationMask([.copy, .move], forLocal: false)
         table.setDraggingSourceOperationMask([.copy, .move], forLocal: true)
         table.onKey = { [weak self] e in self?.key(e) ?? false }; table.onFocus = { [weak self] in self.map { $0.owner?.activate($0) } }
@@ -105,7 +117,7 @@ final class EnPane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSCollec
     }
     @objc private func navClicked(_ b: NSButton) { owner?.activate(self); owner?.run(b.identifier!.rawValue) }
     func select(_ u: URL) {
-        guard let i = items.firstIndex(where: { $0.url.lastPathComponent == u.lastPathComponent }) else { return }
+        guard let i = items.firstIndex(where: { flat ? $0.url.path == u.path : $0.url.lastPathComponent == u.lastPathComponent }) else { return }
         table.selectRowIndexes([i], byExtendingSelection: false); table.scrollRowToVisible(i)
         grid.selectionIndexPaths = [IndexPath(item: i, section: 0)]; updateStatus(); owner?.selectionChanged(self)
     }
@@ -116,8 +128,9 @@ final class EnPane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSCollec
         for case let b as NSButton in nav.arrangedSubviews + extra.arrangedSubviews { b.contentTintColor = s.color("panelText") }
         let bg = s.color("bg"), marked = table.selectedRowIndexes
         layer?.backgroundColor = s.color("panel").cgColor
+        applying = true; defer { applying = false }
         for c in table.tableColumns { table.removeTableColumn(c) }
-        for (id, title, w) in [("name", "Name", 180.0), ("size", "Größe", 62), ("date", "Geändert", 112), ("kind", "Art", 80)] where id == "name" || s.columns.contains(id) {
+        for (id, title, w) in [("name", "Name", 180.0), ("size", "Größe", 62), ("date", "Geändert", 112), ("kind", "Art", 80)] where id == "name" || columns.contains(id) {
             let c = NSTableColumn(identifier: .init(id)); c.title = title; c.width = w; c.minWidth = 40
             c.sortDescriptorPrototype = NSSortDescriptor(key: id, ascending: true)
             c.resizingMask = id == "name" ? [.autoresizingMask, .userResizingMask] : .userResizingMask
@@ -127,7 +140,10 @@ final class EnPane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSCollec
         table.backgroundColor = bg; grid.backgroundColors = [bg]
         table.rowHeight = CGFloat(max(s.fontSize + 6, s.iconSize))
         scroll.backgroundColor = bg
-        scroll.documentView = s.iconView[side] ? grid : table
+        scroll.documentView = icons ? grid : table
+        let t = CGFloat(s.thumbSize)
+        (grid.collectionViewLayout as? NSCollectionViewFlowLayout)?.itemSize = NSSize(width: max(100, t + 24), height: t + 34)
+        table.sortDescriptors = folderView.map { [NSSortDescriptor(key: $0.sortKey, ascending: $0.ascending)] } ?? plainSort
         status.textColor = s.color("panelText")
         fittedWidth = 0; needsLayout = true
         buildBars(); table.reloadData(); grid.reloadData()
@@ -137,7 +153,7 @@ final class EnPane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSCollec
     /// Tabs aus den Einstellungen neu laden (Layoutwechsel).
     func loadTabs() {
         tabs = s.tabs[side].map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
-        tab = 0; back = []; forward = []; filter.stringValue = ""
+        tab = 0; back = []; forward = []; filter.stringValue = ""; flat = false
     }
 
     private var fittedWidth: CGFloat = 0
@@ -181,24 +197,42 @@ final class EnPane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSCollec
         var dir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: u.path, isDirectory: &dir), dir.boolValue else { owner?.message("Ordner nicht gefunden: \(u.path)"); return }
         if record && u.path != url.path { back.append(url); forward = [] }
-        tabs[tab] = u; filter.stringValue = ""; read(); buildBars(); owner?.paneMoved(self)
+        if u.path != url.path { flat = false }
+        tabs[tab] = u; filter.stringValue = ""; apply(); read(); owner?.paneMoved(self)
     }
     func goBack() { if let u = back.popLast() { forward.append(url); go(u, record: false) } }
     func goForward() { if let u = forward.popLast() { back.append(url); go(u, record: false) } }
     func goUp() { if url.path != "/" { go(url.deletingLastPathComponent()) } }
 
     func read() {
-        let keys: [URLResourceKey] = [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey, .localizedTypeDescriptionKey, .isPackageKey]
         let keep = Set(selection.map { $0.url.path })
-        do {
-            all = try FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: keys, options: s.showHidden ? [] : [.skipsHiddenFiles]).map { u in
-                let v = try? u.resourceValues(forKeys: Set(keys))
-                // Pfad aus dem Lister-Pfad bilden, damit Verknüpfungen im Weg erhalten bleiben
-                return EnItem(url: url.appendingPathComponent(u.lastPathComponent), name: u.lastPathComponent, isDir: (v?.isDirectory ?? false) && !(v?.isPackage ?? false),
-                              size: v?.fileSize ?? 0, date: v?.contentModificationDate ?? .distantPast, kind: v?.localizedTypeDescription ?? "")
+        scan += 1; flatCut = false
+        if flat {                      // große Bäume im Hintergrund lesen
+            all = []; show(keep: []); status.stringValue = "Lese Unterordner …"
+            let g = scan, root = url, hidden = s.showHidden
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                let r = EnFlat.scan(root, hidden: hidden)
+                let found = r.paths.map { EnPane.item(root.appendingPathComponent($0), name: $0) }
+                DispatchQueue.main.async {
+                    guard let self = self, self.scan == g else { return }
+                    self.all = found; self.flatCut = r.cut; self.show(keep: keep)
+                }
             }
+            return
+        }
+        do {
+            // Pfad aus dem Lister-Pfad bilden, damit Verknüpfungen im Weg erhalten bleiben
+            all = try FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil, options: s.showHidden ? [] : [.skipsHiddenFiles])
+                .map { EnPane.item(url.appendingPathComponent($0.lastPathComponent), name: $0.lastPathComponent) }
         } catch { all = []; owner?.message(error.localizedDescription) }
         show(keep: keep)
+    }
+    static func item(_ u: URL, name: String) -> EnItem {
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey, .localizedTypeDescriptionKey, .isPackageKey, .labelNumberKey]
+        var fresh = u; fresh.removeAllCachedResourceValues()
+        let v = try? fresh.resourceValues(forKeys: keys)
+        return EnItem(url: u, name: name, isDir: (v?.isDirectory ?? false) && !(v?.isPackage ?? false), size: v?.fileSize ?? 0,
+                      date: v?.contentModificationDate ?? .distantPast, kind: v?.localizedTypeDescription ?? "", label: v?.labelNumber ?? 0)
     }
 
     private func show(keep: Set<String>) {
@@ -224,7 +258,7 @@ final class EnPane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSCollec
     }
 
     var selectedIndexes: IndexSet {
-        owner != nil && s.iconView[side] ? IndexSet(grid.selectionIndexPaths.map { $0.item }) : table.selectedRowIndexes
+        icons ? IndexSet(grid.selectionIndexPaths.map { $0.item }) : table.selectedRowIndexes
     }
     var selection: [EnItem] { selectedIndexes.filter { $0 < items.count }.map { items[$0] } }
 
@@ -232,12 +266,12 @@ final class EnPane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSCollec
         let sel = selection, bytes = sel.reduce(0) { $0 + $1.size }
         let free = (try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage ?? 0
         let f = ByteCountFormatter()
-        status.stringValue = (sel.isEmpty ? "\(items.count) Objekte" : "\(sel.count) von \(items.count) markiert · \(f.string(fromByteCount: Int64(bytes)))") + " · \(f.string(fromByteCount: free)) frei"
+        status.stringValue = (sel.isEmpty ? "\(items.count) Objekte" : "\(sel.count) von \(items.count) markiert · \(f.string(fromByteCount: Int64(bytes)))") + " · \(f.string(fromByteCount: free)) frei" + (flat ? " · flache Ansicht" + (flatCut ? " (nur die ersten \(EnFlat.limit))" : "") : "")
     }
 
-    @objc private func tabClicked(_ b: NSButton) { tab = b.tag; back = []; forward = []; read(); buildBars(); owner?.activate(self); owner?.paneMoved(self) }
+    @objc private func tabClicked(_ b: NSButton) { tab = b.tag; back = []; forward = []; flat = false; apply(); read(); owner?.activate(self); owner?.paneMoved(self) }
     @objc func newTab() { tabs.append(url); tab = tabs.count - 1; buildBars(); owner?.paneMoved(self) }
-    @objc func closeTab() { guard tabs.count > 1 else { return }; tabs.remove(at: tab); tab = min(tab, tabs.count - 1); back = []; forward = []; read(); buildBars(); owner?.paneMoved(self) }
+    @objc func closeTab() { guard tabs.count > 1 else { return }; tabs.remove(at: tab); tab = min(tab, tabs.count - 1); back = []; forward = []; flat = false; apply(); read(); owner?.paneMoved(self) }
     @objc private func crumbClicked(_ b: NSButton) { owner?.activate(self); go(URL(fileURLWithPath: b.identifier!.rawValue)) }
     @objc private func openClicked() { let r = table.clickedRow; if r >= 0 && r < items.count { open(items[r]) } }
     func openSelection() { if let i = selection.first { open(i) } }
@@ -258,6 +292,7 @@ final class EnPane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSCollec
     // MARK: Tabelle
     func numberOfRows(in t: NSTableView) -> Int { items.count }
     func tableView(_ t: NSTableView, viewFor c: NSTableColumn?, row: Int) -> NSView? {
+        guard row < items.count else { return nil }
         let i = items[row], id = c!.identifier.rawValue
         let cell = NSTableCellView()
         let text: String
@@ -271,6 +306,14 @@ final class EnPane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSCollec
         l.textColor = t.selectedRowIndexes.contains(row) ? s.color("selText") : s.color(i.isDir ? "folder" : "text")
         l.alignment = id == "size" ? .right : .left
         cell.addSubview(l); cell.textField = l; l.translatesAutoresizingMaskIntoConstraints = false
+        var trail = cell.trailingAnchor
+        if id == "name", let c = EnLabel.color(i.label) {
+            let dot = NSImageView(image: NSImage(systemSymbolName: "circle.fill", accessibilityDescription: "Farbmarke")!); dot.contentTintColor = c
+            dot.translatesAutoresizingMaskIntoConstraints = false; cell.addSubview(dot)
+            NSLayoutConstraint.activate([dot.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -4), dot.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+                dot.widthAnchor.constraint(equalToConstant: 10), dot.heightAnchor.constraint(equalToConstant: 10)])
+            trail = dot.leadingAnchor
+        }
         var lead = cell.leadingAnchor
         if id == "name" {
             let img = NSImageView(image: NSWorkspace.shared.icon(forFile: i.url.path)); img.translatesAutoresizingMaskIntoConstraints = false
@@ -280,7 +323,7 @@ final class EnPane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSCollec
                 img.widthAnchor.constraint(equalToConstant: z), img.heightAnchor.constraint(equalToConstant: z)])
             lead = img.trailingAnchor
         }
-        NSLayoutConstraint.activate([l.leadingAnchor.constraint(equalTo: lead, constant: 4), l.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -2), l.centerYAnchor.constraint(equalTo: cell.centerYAnchor)])
+        NSLayoutConstraint.activate([l.leadingAnchor.constraint(equalTo: lead, constant: 4), l.trailingAnchor.constraint(equalTo: trail, constant: -2), l.centerYAnchor.constraint(equalTo: cell.centerYAnchor)])
         return cell
     }
     func tableView(_ t: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
@@ -293,7 +336,45 @@ final class EnPane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSCollec
         }
         updateStatus(); owner?.selectionChanged(self)
     }
-    func tableView(_ t: NSTableView, sortDescriptorsDidChange old: [NSSortDescriptor]) { show(keep: Set(selection.map { $0.url.path })) }
+    func tableView(_ t: NSTableView, sortDescriptorsDidChange old: [NSSortDescriptor]) {
+        if !applying {                 // vom Nutzer geklickt: in der gemerkten Ordneransicht oder allgemein behalten
+            if var v = folderView, let d = t.sortDescriptors.first { v.sortKey = d.key ?? "name"; v.ascending = d.ascending; owner?.setFolderView(v, url.path) }
+            else { plainSort = t.sortDescriptors }
+        }
+        show(keep: Set(selection.map { $0.url.path }))
+    }
+
+    // MARK: Kontextmenüs (Zeilen: Farbmarke, Spaltenkopf: Spalten)
+    func menuNeedsUpdate(_ m: NSMenu) {
+        m.removeAllItems()
+        func add(_ title: String, _ cmd: String, on: Bool = false) {
+            let i = NSMenuItem(title: title, action: #selector(menuPicked(_:)), keyEquivalent: ""); i.target = self; i.representedObject = cmd; i.state = on ? .on : .off; m.addItem(i)
+        }
+        if m === table.menu {
+            let r = table.clickedRow
+            if r >= 0 && !table.selectedRowIndexes.contains(r) { table.selectRowIndexes([r], byExtendingSelection: false) }
+            add("Öffnen", "Open"); add("Im Finder zeigen", "Reveal"); add("Pfad kopieren", "CopyPath"); add("Umbenennen …", "Rename"); add("In den Papierkorb", "Delete")
+            m.addItem(.separator())
+            for l in EnLabel.all { add("Farbmarke \(l.name)", "Label COLOR=\(l.name)") }
+            add("Farbmarke entfernen", "Label COLOR=keine")
+            m.addItem(.separator())
+        } else {
+            for (id, title) in [("size", "Größe"), ("date", "Geändert"), ("kind", "Art")] { add(title, "column:" + id, on: columns.contains(id)) }
+            m.addItem(.separator())
+        }
+        add("Ansicht für diesen Ordner merken", "RememberView", on: folderView != nil)
+        if folderView != nil { add("Gemerkte Ansicht vergessen", "ForgetView") }
+    }
+    @objc private func menuPicked(_ i: NSMenuItem) {
+        guard let cmd = i.representedObject as? String else { return }
+        owner?.activate(self)
+        if cmd.hasPrefix("column:") { owner?.toggleColumn(String(cmd.dropFirst(7)), self) } else { owner?.run(cmd) }
+    }
+    /// Aktuelle Ansicht dieses Listers.
+    var currentView: EnFolderView {
+        let d = table.sortDescriptors.first
+        return EnFolderView(columns: columns, sortKey: d?.key ?? "name", ascending: d?.ascending ?? true, icons: icons)
+    }
 
     // MARK: Ziehen und Ablegen (auch von und zum Finder)
     func tableView(_ t: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? { items[row].url as NSURL }
@@ -319,8 +400,10 @@ final class EnPane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSCollec
         let cell = c.makeItem(withIdentifier: .init("c"), for: p) as! EnCell
         let i = items[p.item]
         cell.selColor = s.color("sel"); _ = cell.view
-        cell.imageView?.image = NSWorkspace.shared.icon(forFile: i.url.path)
-        cell.textField?.stringValue = i.name; cell.textField?.textColor = s.color(i.isDir ? "folder" : "text"); cell.textField?.font = .systemFont(ofSize: s.fontSize - 1)
+        let size = CGFloat(s.thumbSize)
+        cell.imageSize = size
+        if s.thumbnails { EnThumbs.load(i, size: size, into: cell) } else { cell.thumbKey = ""; cell.imageView?.image = NSWorkspace.shared.icon(forFile: i.url.path) }
+        cell.textField?.stringValue = (EnLabel.color(i.label) != nil ? "● " : "") + i.name; cell.textField?.textColor = EnLabel.color(i.label) ?? s.color(i.isDir ? "folder" : "text"); cell.textField?.font = .systemFont(ofSize: s.fontSize - 1)
         cell.isSelected = c.selectionIndexPaths.contains(p)
         return cell
     }

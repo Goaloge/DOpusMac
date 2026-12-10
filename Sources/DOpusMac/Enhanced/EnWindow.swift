@@ -43,12 +43,18 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         if !done.isEmpty { history.append(done) }
         message(text); EnController.all.forEach { $0.refresh() }; if !EnController.all.contains(where: { $0 === self }) { refresh() }
     }
+    func setFolderView(_ v: EnFolderView?, _ path: String) { settings.folderViews[path] = v; save() }
+    func toggleColumn(_ id: String, _ p: EnPane) {
+        func flip(_ c: inout [String]) { if c.contains(id) { c.removeAll { $0 == id } } else { c.append(id) } }
+        if var v = p.folderView { flip(&v.columns); setFolderView(v, p.url.path) } else { flip(&settings.columns); save() }
+        panes.forEach { $0.apply(); $0.read() }
+    }
     private func openTool(_ t: EnToolWindow) {
         tools.removeAll { !$0.window.isVisible }; tools.append(t); t.show()
     }
     private func buildExtraMenu() {
         extraMenu.removeAllItems(); extraMenu.addItem(withTitle: "Extras")
-        for (title, cmd) in [("Mehrfach-Umbenennen …", "BatchRename"), ("Ordner synchronisieren …", "Sync"), ("Duplikate finden …", "Duplicates")] {
+        for (title, cmd) in [("Mehrfach-Umbenennen …", "BatchRename"), ("Ordner synchronisieren …", "Sync"), ("Duplikate finden …", "Duplicates"), ("Flache Ansicht", "Flat"), ("Miniaturen an/aus", "Thumbnails"), ("Miniaturen klein", "Thumbnails SIZE=64"), ("Miniaturen groß", "Thumbnails SIZE=160"), ("Ansicht für diesen Ordner merken", "RememberView"), ("Gemerkte Ansicht vergessen", "ForgetView")] {
             let i = NSMenuItem(title: title, action: #selector(layoutPicked(_:)), keyEquivalent: ""); i.target = self; i.representedObject = cmd; extraMenu.menu!.addItem(i)
         }
     }
@@ -192,6 +198,11 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
             b.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title); b.imagePosition = .imageLeading
             viewBar.addArrangedSubview(b)
         }
+        let flatButton = NSButton(title: "Flach", target: self, action: #selector(viewToggled(_:)))
+        flatButton.identifier = .init("Flat"); flatButton.bezelStyle = .recessed; flatButton.setButtonType(.pushOnPushOff)
+        flatButton.state = panes.count == 2 && panes[source].flat ? .on : .off
+        flatButton.image = NSImage(systemSymbolName: "square.stack.3d.down.right", accessibilityDescription: "Flach"); flatButton.imagePosition = .imageLeading
+        viewBar.addArrangedSubview(flatButton)
         viewBar.addArrangedSubview(NSView())
         buildExtraMenu(); viewBar.addArrangedSubview(extraMenu)
         buildLayoutMenu(); viewBar.addArrangedSubview(layoutMenu)
@@ -298,7 +309,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
     var dest: EnPane { settings.dual ? panes[1 - source] : panes[0] }
     func activate(_ p: EnPane) { guard panes.count == 2 else { return }; source = p.side; markSource(); selectionChanged(p) }
     private func markSource() { panes.forEach { $0.setSource($0.side == source) } }
-    func otherPane() { guard settings.dual else { return }; let p = panes[1 - source]; window.makeFirstResponder(settings.iconView[p.side] ? p.grid : p.table); activate(p) }
+    func otherPane() { guard settings.dual else { return }; let p = panes[1 - source]; window.makeFirstResponder(p.icons ? p.grid : p.table); activate(p) }
     func paneMoved(_ p: EnPane) {
         settings.tabs[p.side] = p.tabs.map { ($0.path as NSString).abbreviatingWithTildeInPath }
         save()
@@ -412,7 +423,23 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         case "ToggleDual": toggle(\.dual)
         case "ToggleVertical": toggle(\.vertical)
         case "ToggleHidden": toggle(\.showHidden)
-        case "ToggleView": settings.iconView[source].toggle(); save(); p.apply(); p.read()
+        case "ToggleView":
+            if var v = p.folderView { v.icons.toggle(); setFolderView(v, p.url.path) } else { settings.iconView[source].toggle(); save() }
+            p.apply(); p.read()
+        case "Flat": p.flat.toggle(); p.read(); buildViewBar()
+        case "RememberView": setFolderView(p.currentView, p.url.path); message("Ansicht für „\(p.url.lastPathComponent)“ gemerkt")
+        case "ForgetView": setFolderView(nil, p.url.path); panes.forEach { $0.apply(); $0.read() }
+        case "Thumbnails":
+            // SIZE=n setzt die Größe, sonst an/aus
+            if let n = c.args["SIZE"].flatMap({ Double($0) }) { settings.thumbSize = min(256, max(32, n)); settings.thumbnails = true } else { settings.thumbnails.toggle() }
+            save(); panes.forEach { $0.apply(); $0.read() }
+        case "Label":
+            guard need() else { return }
+            guard let n = EnLabel.number(c.args["COLOR"] ?? "") else { alert("Label braucht COLOR=Rot, Orange, Gelb, Grün, Blau, Lila, Grau oder keine"); return }
+            var failed: [String] = []
+            for u in sel { do { try EnLabel.set(n, u) } catch { failed.append(u.lastPathComponent) } }
+            EnController.all.forEach { $0.refresh() }
+            if !failed.isEmpty { message("Farbmarke nicht gesetzt: " + failed.joined(separator: ", ")) }
         case "ToggleDualTree": if !settings.showTree { settings.showTree = true; settings.dualTree = false }; toggle(\.dualTree)
         case "ToggleMeta": toggle(\.showMeta)
         case "ToggleUtility": toggle(\.showUtility)
@@ -516,7 +543,8 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         ("Baum", "ToggleTree", "1", [.command, .option]), ("Zwei Bäume", "ToggleDualTree", "2", [.command, .option]), ("Vorschau", "TogglePreview", "\u{F70A}", []),
         ("Metadaten", "ToggleMeta", "\u{F70C}", []), ("Werkzeugbereich", "ToggleUtility", "u", [.command, .option]), ("Suchen …", "Search", "f", .command), ("Zwei Lister", "ToggleDual", "d", [.command, .option]),
         ("Lister übereinander", "ToggleVertical", "v", [.command, .option]), ("Symbole/Details", "ToggleView", "i", [.command, .option]),
-        ("Versteckte Dateien", "ToggleHidden", ".", [.command, .shift]), ("Lister tauschen", "Swap", "s", [.command, .option]), ("Im anderen Lister zeigen", "Duplicate", "o", [.command, .option]),
+        ("Versteckte Dateien", "ToggleHidden", ".", [.command, .shift]), ("Flache Ansicht", "Flat", "f", [.command, .shift]),
+        ("Ansicht für diesen Ordner merken", "RememberView", "m", [.command, .shift]), ("Lister tauschen", "Swap", "s", [.command, .option]), ("Im anderen Lister zeigen", "Duplicate", "o", [.command, .option]),
         ("Mehrfach-Umbenennen …", "BatchRename", "r", [.command, .shift]), ("Ordner synchronisieren …", "Sync", "a", [.command, .shift]),
         ("Duplikate finden …", "Duplicates", "d", [.command, .shift]), ("Neues Fenster", "NewWindow", "n", .command), ("Layout speichern …", "SaveLayout", "s", [.command, .shift]),
         ("Anpassen …", "Customize", ",", .command)]
