@@ -394,6 +394,10 @@ final class EnPane: NSView, NSMenuDelegate, NSTableViewDataSource, NSTableViewDe
             m.addItem(.separator())
             if selection.contains(where: { EnImageJob.handles($0.url) }) { add("Bilder bearbeiten …", "Images") }
         if selection.contains(where: { EnAudioNames.handles($0.url) || $0.isDir }) { add("Audio-Tags …", "AudioTags") }
+        if EnSwitch.admin.on {
+            add("Als Administrator ins Ziel kopieren", "Admin DO=copy"); add("Als Administrator ins Ziel verschieben", "Admin DO=move")
+            add("Als Administrator in den Papierkorb", "Admin DO=trash"); m.addItem(.separator())
+        }
         add("In den Datei-Stack legen", "AddToStack"); add("Terminal hier öffnen", "Terminal"); add("Zu Favoriten hinzufügen", "AddFavorite")
             let here = r >= 0 && r < items.count && items[r].isDir ? items[r].url : url
             if s.favorites.contains(where: { ($0 as NSString).expandingTildeInPath == here.path }) { add("Aus Favoriten entfernen", "RemoveFavorite") }

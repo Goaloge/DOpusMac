@@ -248,11 +248,18 @@ final class EnCustomize: NSObject, NSTableViewDataSource, NSTableViewDelegate, N
         let sc = NSScrollView(); sc.documentView = favorites; sc.hasVerticalScroller = true; sc.borderType = .bezelBorder
         favorites.frame = NSRect(x: 0, y: 0, width: 270, height: 150); favorites.autoresizingMask = .width
         sc.widthAnchor.constraint(equalToConstant: 270).isActive = true; sc.heightAnchor.constraint(equalToConstant: 150).isActive = true
+        let switches = EnSwitch.allCases.map { s -> NSButton in
+            let b = NSButton(checkboxWithTitle: s.title, target: self, action: #selector(guarded(_:))); b.identifier = .init(s.rawValue); b.state = s.on ? .on : .off; return b }
         let left = column(checks + columnChecks)
         let right = column([NSTextField(labelWithString: "Schriftgröße"), fontSlider, NSTextField(labelWithString: "Symbolgröße"), iconSlider,
-                            NSTextField(labelWithString: "Favoriten (ein Pfad je Zeile)"), sc, button("Favoriten übernehmen", #selector(saveFavorites))])
+                            NSTextField(labelWithString: "Favoriten (ein Pfad je Zeile)"), sc, button("Favoriten übernehmen", #selector(saveFavorites)),
+                            NSTextField(labelWithString: "Nur nach Sicherheitsabfrage:")] + switches)
         let h = row([left, right]); h.alignment = .top; h.spacing = 40
         return h
+    }
+    @objc private func guarded(_ b: NSButton) {
+        let s = EnSwitch(rawValue: b.identifier!.rawValue)!
+        b.state = s.ask(b.state == .on) ? .on : .off
     }
     @objc private func flag(_ b: NSButton) { c.settings[keyPath: EnCustomize.switches[b.tag].1] = b.state == .on; commit() }
     @objc private func columnFlag(_ b: NSButton) {

@@ -54,7 +54,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
     }
     private func buildExtraMenu() {
         extraMenu.removeAllItems(); extraMenu.addItem(withTitle: "Extras")
-        for (title, cmd) in [("Mehrfach-Umbenennen …", "BatchRename"), ("Ordner synchronisieren …", "Sync"), ("Duplikate finden …", "Duplicates"), ("Server (SFTP/FTP) …", "Server"), ("Metadaten (EXIF) …", "Metadata"), ("Bilder bearbeiten …", "Images"), ("Audio-Tags …", "AudioTags"), ("Auswählen nach …", "SelectBy"), ("Speicherplatz …", "SizeBrowser"), ("Terminal hier öffnen", "Terminal"), ("Zu Favoriten hinzufügen", "AddFavorite"), ("In den Datei-Stack legen", "AddToStack"), ("Kurzbefehle …", "Shortcuts"), ("Flache Ansicht", "Flat"), ("Miniaturen an/aus", "Thumbnails"), ("Miniaturen klein", "Thumbnails SIZE=64"), ("Miniaturen groß", "Thumbnails SIZE=160"), ("Ansicht für diesen Ordner merken", "RememberView"), ("Gemerkte Ansicht vergessen", "ForgetView")] {
+        for (title, cmd) in [("Mehrfach-Umbenennen …", "BatchRename"), ("Ordner synchronisieren …", "Sync"), ("Duplikate finden …", "Duplicates"), ("Server (SFTP/FTP) …", "Server"), ("Metadaten (EXIF) …", "Metadata"), ("Bilder bearbeiten …", "Images"), ("Audio-Tags …", "AudioTags"), ("Ordner-Überwachung …", "Watch"), ("Als Administrator ins Ziel kopieren", "Admin DO=copy"), ("Als Administrator ins Ziel verschieben", "Admin DO=move"), ("Als Administrator in den Papierkorb", "Admin DO=trash"), ("Auswählen nach …", "SelectBy"), ("Speicherplatz …", "SizeBrowser"), ("Terminal hier öffnen", "Terminal"), ("Zu Favoriten hinzufügen", "AddFavorite"), ("In den Datei-Stack legen", "AddToStack"), ("Kurzbefehle …", "Shortcuts"), ("Flache Ansicht", "Flat"), ("Miniaturen an/aus", "Thumbnails"), ("Miniaturen klein", "Thumbnails SIZE=64"), ("Miniaturen groß", "Thumbnails SIZE=160"), ("Ansicht für diesen Ordner merken", "RememberView"), ("Gemerkte Ansicht vergessen", "ForgetView")] {
             let i = NSMenuItem(title: title, action: #selector(layoutPicked(_:)), keyEquivalent: ""); i.target = self; i.representedObject = cmd; extraMenu.menu!.addItem(i)
         }
     }
@@ -404,6 +404,22 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         case "AudioTags":
             guard need() else { return }
             openTool(EnAudioTagWindow(self, files: sel))
+        case "Admin":
+            guard EnSwitch.admin.on else { message("Administratorrechte sind ausgeschaltet (Anpassen → Ansicht)"); return }
+            guard need(), let action = EnAdmin.Action(rawValue: c.args["DO"] ?? "") else { return }
+            do {
+                let cmd = try EnAdmin.command(action, sel, to: action == .trash ? nil : dest.url)
+                let a = NSAlert(); a.alertStyle = .critical
+                a.messageText = "\(sel.count) \(sel.count == 1 ? "Objekt" : "Objekte") als Administrator \(["copy": "kopieren", "move": "verschieben", "trash": "in den Papierkorb legen"][action.rawValue]!)?"
+                a.informativeText = sel.prefix(8).map { $0.path }.joined(separator: "\n") + (sel.count > 8 ? "\n…" : "") + (action == .trash ? "" : "\n\nZiel: \(dest.url.path)")
+                a.addCancel(); a.addButton(withTitle: "Weiter")
+                guard a.runModal() == .alertSecondButtonReturn else { return }
+                EnAdmin.run(cmd) { [weak self] error in
+                    EnController.all.forEach { $0.refresh() }
+                    self?.message(error ?? "Als Administrator erledigt")
+                }
+            } catch { message(error.localizedDescription) }
+        case "Watch": openTool(EnWatchWindow(self))
         case "Shortcuts": openTool(EnShortcutWindow(self))
         case "Shortcut":
             guard let name = c.args["NAME"], !name.isEmpty, !name.hasPrefix("-") else { openTool(EnShortcutWindow(self)); return }
@@ -671,7 +687,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         ("Ansicht für diesen Ordner merken", "RememberView", "m", [.command, .shift]), ("Lister tauschen", "Swap", "s", [.command, .option]), ("Im anderen Lister zeigen", "Duplicate", "o", [.command, .option]),
         ("Mehrfach-Umbenennen …", "BatchRename", "r", [.command, .shift]), ("Ordner synchronisieren …", "Sync", "a", [.command, .shift]),
         ("Duplikate finden …", "Duplicates", "d", [.command, .shift]), ("Server (SFTP/FTP) …", "Server", "k", .command), ("Metadaten (EXIF) …", "Metadata", "m", [.command, .control]), ("Auswählen nach …", "SelectBy", "a", [.command, .control]),
-        ("Speicherplatz …", "SizeBrowser", "g", [.command, .control]), ("Terminal hier öffnen", "Terminal", "t", [.command, .control]), ("Kurzbefehle …", "Shortcuts", "k", [.command, .control]), ("In den Datei-Stack legen", "AddToStack", "b", [.command, .control]), ("Bilder bearbeiten …", "Images", "e", [.command, .control]), ("Audio-Tags …", "AudioTags", "y", [.command, .control]), ("Neues Fenster", "NewWindow", "n", .command), ("Layout speichern …", "SaveLayout", "s", [.command, .shift]),
+        ("Speicherplatz …", "SizeBrowser", "g", [.command, .control]), ("Terminal hier öffnen", "Terminal", "t", [.command, .control]), ("Kurzbefehle …", "Shortcuts", "k", [.command, .control]), ("In den Datei-Stack legen", "AddToStack", "b", [.command, .control]), ("Bilder bearbeiten …", "Images", "e", [.command, .control]), ("Audio-Tags …", "AudioTags", "y", [.command, .control]), ("Ordner-Überwachung …", "Watch", "o", [.command, .control]), ("Neues Fenster", "NewWindow", "n", .command), ("Layout speichern …", "SaveLayout", "s", [.command, .shift]),
         ("Aufträge anzeigen", "Queue", "j", .command), ("Pause / Fortsetzen", "PauseJobs", "p", [.command, .option]), ("Auftrag abbrechen", "CancelJob", ".", .command),
         ("Anpassen …", "Customize", ",", .command)]
     @objc func menuCommand(_ m: NSMenuItem) { if let c = m.representedObject as? String { run(c) } }

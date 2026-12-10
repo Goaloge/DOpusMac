@@ -35,6 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.center()
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(view)
+        EnWatcher.shared.start()                       // Ordner-Überwachung, nur wenn Regeln angelegt sind
         if let out = ProcessInfo.processInfo.environment["DOPUS_TEST_BAR"] {   // Button Iconify: Bild der Knopfleiste, danach Wiederherstellen
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
                 ButtonBarPanel.start(main: self.window, state: self.state)
@@ -901,6 +902,48 @@ if args.contains("--selftest") {
         check("EN Vergleich nur eine Seite", EnCompare.result(source: a, dest: td.appendingPathComponent("fehlt")).summary == "Nur in der Quelle vorhanden.")
         try! Data([0, 1, 2]).write(to: b)
         check("EN Vergleich Binär", EnCompare.result(source: a, dest: b).summary.hasPrefix("Der Inhalt ist verschieden"))
+        try? fm.removeItem(at: td)
+    }
+    do {
+        let td = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("dopus-watch-\(getpid())"), fm = FileManager.default
+        try? fm.removeItem(at: td)
+        let inbox = td.appendingPathComponent("ein"), out = td.appendingPathComponent("aus")
+        try! fm.createDirectory(at: inbox, withIntermediateDirectories: true); try! fm.createDirectory(at: out, withIntermediateDirectories: true)
+        func put(_ d: URL, _ n: String) { try! n.write(to: d.appendingPathComponent(n), atomically: true, encoding: .utf8) }
+        func names(_ d: URL) -> [String] { (try? fm.contentsOfDirectory(atPath: d.path))?.sorted() ?? [] }
+        put(inbox, "alt.pdf"); put(out, "neu.pdf")
+        let w = EnWatcher(file: td.appendingPathComponent("w.json"))
+        let move = EnWatchRule(folder: inbox.path, pattern: "*.pdf", action: .move, target: out.path)
+        check("EN Überwachung Kreis abgelehnt", EnWatchRule(folder: out.path, action: .move, target: inbox.path).problem(others: [move]) != nil && EnWatchRule(folder: inbox.path, action: .move, target: inbox.path).problem(others: []) != nil && move.problem(others: []) == nil)
+        w.enabled = { false }; w.set([move]); put(inbox, "aus.pdf"); w.tick(); w.tick()
+        check("EN Überwachung ohne Erlaubnis untätig", names(inbox).contains("aus.pdf"))
+        try! fm.removeItem(at: inbox.appendingPathComponent("aus.pdf")); w.enabled = { true }; w.set([move])
+        put(inbox, "neu.pdf"); put(inbox, "neu.txt")
+        w.tick()
+        check("EN Überwachung wartet auf fertige Datei", names(inbox).contains("neu.pdf"))
+        w.tick()
+        check("EN Überwachung verschiebt nur Neues, überschreibt nicht", names(inbox) == ["alt.pdf", "neu.txt"] && names(out) == ["neu 2.pdf", "neu.pdf"])
+        w.set([EnWatchRule(folder: inbox.path, action: .rename, target: "x {name}")])
+        put(inbox, "a.md"); for _ in 0..<5 { w.tick() }
+        check("EN Überwachung benennt einmal um", names(inbox).contains("x a.md") && !names(inbox).contains("x x a.md") && names(inbox).contains("alt.pdf"))
+        var calls: [String] = []
+        w.runShortcut = { n, u in calls.append(n + " " + u.lastPathComponent) }
+        w.set([EnWatchRule(folder: inbox.path, action: .shortcut, target: "Test")])
+        put(inbox, "s.png"); for _ in 0..<5 { w.tick() }
+        check("EN Überwachung Kurzbefehl einmal", calls == ["Test s.png"])
+        check("EN Überwachung gespeichert", EnWatcher(file: td.appendingPathComponent("w.json")).rules.count == 1)
+        try? fm.removeItem(at: td)
+    }
+    do {
+        let td = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("dopus-adm-\(getpid())"), fm = FileManager.default
+        try! fm.createDirectory(at: td.appendingPathComponent("z"), withIntermediateDirectories: true)
+        let f = td.appendingPathComponent("a ' $(x).txt"); try! "x".write(to: f, atomically: true, encoding: .utf8)
+        check("EN Admin Systemordner tabu", EnAdmin.forbidden(URL(fileURLWithPath: "/System/Library/x")) && EnAdmin.forbidden(URL(fileURLWithPath: "/etc/hosts")) && EnAdmin.forbidden(URL(fileURLWithPath: "/Applications")) && EnAdmin.forbidden(URL(fileURLWithPath: NSHomeDirectory())) && !EnAdmin.forbidden(URL(fileURLWithPath: "/Library/Fonts/x.ttf")))
+        // Der erzeugte Befehl, hier ohne Rechte ausgeführt: auch schwierige Namen bleiben Text
+        let cmd = try! EnAdmin.command(.copy, [f], to: td.appendingPathComponent("z"))
+        let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/sh"); p.arguments = ["-c", cmd]; try! p.run(); p.waitUntilExit()
+        check("EN Admin Befehl", p.terminationStatus == 0 && fm.fileExists(atPath: td.appendingPathComponent("z").appendingPathComponent(f.lastPathComponent).path))
+        check("EN Admin überschreibt nicht", (try? EnAdmin.command(.copy, [f], to: td.appendingPathComponent("z"))) == nil)
         try? fm.removeItem(at: td)
     }
     check("EN neue Befehle", ["ToggleMeta", "ToggleUtility", "ToggleDualTree", "Swap", "Duplicate", "Search"].allSatisfy { EnCommand($0) != nil })
