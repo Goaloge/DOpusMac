@@ -867,6 +867,23 @@ if args.contains("--selftest") {
         check("EN Tags schreiben und lesen", back["title"] == "Probe" && back["track"] == "7")
         try? fm.removeItem(at: td)
     }
+    do {
+        check("EN Aufnahmedatum lesen", EnShot.split("2024:05:01 14:03:22") == ("2024-05-01", "14-03-22") && EnShot.split("2024-05-01T14:03:22+0200") == ("2024-05-01", "14-03-22") && EnShot.split("2024") == ("", ""))
+        let td = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("dopus-shot-\(getpid())"), fm = FileManager.default
+        try! fm.createDirectory(at: td, withIntermediateDirectories: true)
+        let jpg = td.appendingPathComponent("IMG_4821.jpg")
+        let ctx = CGContext(data: nil, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        let dst = CGImageDestinationCreateWithURL(jpg as CFURL, "public.jpeg" as CFString, 1, nil)!
+        CGImageDestinationAddImage(dst, ctx.makeImage()!, [kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: "2024:05:01 14:03:22"],
+                                                           kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFModel: "Test/Kamera"]] as CFDictionary)
+        CGImageDestinationFinalize(dst)
+        var rule = EnRenameRule(); rule.template = "{taken}_{time} {camera}"
+        check("EN Umbenennen Aufnahmedaten", EnRename.preview([jpg], rule).first?.newName == "2024-05-01_14-03-22 Test-Kamera.jpg")
+        let txt = td.appendingPathComponent("a.txt"); try! "x".write(to: txt, atomically: true, encoding: .utf8)
+        let miss = EnRename.preview([txt], rule)[0]
+        check("EN Umbenennen ohne Aufnahmedaten", miss.problem?.hasPrefix("Fehlt") == true && !miss.changed)
+        try? fm.removeItem(at: td)
+    }
     check("EN neue Befehle", ["ToggleMeta", "ToggleUtility", "ToggleDualTree", "Swap", "Duplicate", "Search"].allSatisfy { EnCommand($0) != nil })
     try? en_efm.removeItem(at: en_ed)
     print(fails == 0 ? "ALLE OK" : "\(fails) FEHLER"); exit(fails == 0 ? 0 : 1)

@@ -1,11 +1,38 @@
 import Foundation
 import CryptoKit
+import ImageIO
+
+/// Aufnahmedaten eines Fotos oder Videos, fertig für Dateinamen (ohne Doppelpunkte und Schrägstriche).
+struct EnShot {
+    var taken = "", time = "", camera = ""      // JJJJ-MM-TT, HH-MM-SS, Gerätename
+    /// „2024:05:01 14:03:22“ oder „2024-05-01T14:03:22+0200“; leer, wenn kein ganzes Datum drinsteht.
+    static func split(_ s: String) -> (String, String) {
+        let d = Array(s.prefix(19).filter { $0.isASCII && $0.isNumber })
+        func part(_ r: Range<Int>) -> String { String(d[r]) }
+        guard d.count >= 8, part(0..<4) != "0000" else { return ("", "") }
+        return ("\(part(0..<4))-\(part(4..<6))-\(part(6..<8))", d.count >= 14 ? "\(part(8..<10))-\(part(10..<12))-\(part(12..<14))" : "")
+    }
+    static func read(_ u: URL) -> EnShot {
+        var date = "", model = ""
+        if ["mov", "mp4", "m4v"].contains(u.pathExtension.lowercased()) {
+            for f in EnAudio.read(u) ?? [] { if f.key == "creationDate" { date = f.value } else if f.key == "model" { model = f.value } }
+        } else if let src = CGImageSourceCreateWithURL(u as CFURL, nil), let p = CGImageSourceCopyPropertiesAtIndex(src, CGImageSourceGetPrimaryImageIndex(src), nil) as? [CFString: Any] {
+            let exif = p[kCGImagePropertyExifDictionary] as? [CFString: Any], tiff = p[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
+            // Nur das Aufnahmedatum; „DateTime“ wäre die letzte Bearbeitung
+            date = exif?[kCGImagePropertyExifDateTimeOriginal] as? String ?? exif?[kCGImagePropertyExifDateTimeDigitized] as? String ?? ""
+            model = tiff?[kCGImagePropertyTIFFModel] as? String ?? ""
+        }
+        let (taken, time) = split(date)
+        let camera = model.components(separatedBy: .controlCharacters).joined().replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-").trimmingCharacters(in: .whitespaces)
+        return EnShot(taken: taken, time: time, camera: String(camera.prefix(60)))
+    }
+}
 
 // Logik der Werkzeuge: Mehrfach-Umbenennen, Synchronisieren, Duplikate. Ohne Oberfläche, im Selbsttest geprüft.
 
 struct EnRenameRule {
     var find = "", replace = "", regex = false
-    var template = "{name}"          // {name} {n} {date}; die Endung bleibt erhalten
+    var template = "{name}"          // {name} {n} {date} {taken} {time} {camera}; die Endung bleibt erhalten
     var start = 1, digits = 2
     var letterCase = 0               // 0 unverändert, 1 klein, 2 GROSS
 }
@@ -18,12 +45,14 @@ struct EnRenameItem {
 }
 
 enum EnRename {
-    static func preview(_ files: [URL], _ rule: EnRenameRule) -> [EnRenameItem] {
+    static func preview(_ files: [URL], _ rule: EnRenameRule, shot: (URL) -> EnShot = EnShot.read) -> [EnRenameItem] {
         let fm = FileManager.default
         let df = DateFormatter(); df.dateFormat = "yyyy-MM-dd"
         var bad: String?
         let re = rule.regex && !rule.find.isEmpty ? try? NSRegularExpression(pattern: rule.find) : nil
         if rule.regex && !rule.find.isEmpty && re == nil { bad = "Ungültiger Ausdruck" }
+        let needsShot = ["{taken}", "{time}", "{camera}"].contains { rule.template.contains($0) }
+        var missing: [Int: String] = [:]
         let names = files.enumerated().map { i, u -> String in
             var isDir: ObjCBool = false
             _ = fm.fileExists(atPath: u.path, isDirectory: &isDir)
@@ -34,12 +63,19 @@ enum EnRename {
             let date = (try? u.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? Date()
             let number = String(format: "%0*d", max(1, min(9, rule.digits)), rule.start + i)
             var out = "", rest = Substring(rule.template.isEmpty ? "{name}" : rule.template)
+            let s = needsShot ? shot(u) : EnShot()
+            func put(_ value: String, _ what: String) { if value.isEmpty { missing[i] = "Fehlt: " + what } else { out += value } }
             while !rest.isEmpty {
                 if rest.hasPrefix("{name}") { out += base; rest = rest.dropFirst(6) }
                 else if rest.hasPrefix("{n}") { out += number; rest = rest.dropFirst(3) }
                 else if rest.hasPrefix("{date}") { out += df.string(from: date); rest = rest.dropFirst(6) }
+                else if rest.hasPrefix("{taken}") { put(s.taken, "Aufnahmedatum"); rest = rest.dropFirst(7) }
+                else if rest.hasPrefix("{time}") { put(s.time, "Uhrzeit"); rest = rest.dropFirst(6) }
+                else if rest.hasPrefix("{camera}") { put(s.camera, "Kamera"); rest = rest.dropFirst(8) }
                 else { out.append(rest.removeFirst()) }
             }
+            // Ohne die Angabe bleibt der Name, wie er ist
+            if missing[i] != nil { return u.lastPathComponent }
             if rule.letterCase == 1 { out = out.lowercased() } else if rule.letterCase == 2 { out = out.uppercased() }
             return ext.isEmpty ? out : out + "." + ext
         }
@@ -49,7 +85,7 @@ enum EnRename {
         let moving = Set(zip(files, names).filter { $0.lastPathComponent != $1 }.map { $0.0.path.lowercased() })
         return files.indices.map { i in
             let u = files[i], n = names[i], t = u.deletingLastPathComponent().appendingPathComponent(n)
-            var problem = bad
+            var problem = bad ?? missing[i]
             if n.isEmpty || n == "." || n == ".." || n.contains("/") || n.hasPrefix(".") && !u.lastPathComponent.hasPrefix(".") { problem = "Ungültiger Name" }
             else if count[targets[i]]! > 1 { problem = "Name doppelt" }
             else if n.lowercased() != u.lastPathComponent.lowercased() && fm.fileExists(atPath: t.path) && !moving.contains(targets[i]) { problem = "Existiert schon" }

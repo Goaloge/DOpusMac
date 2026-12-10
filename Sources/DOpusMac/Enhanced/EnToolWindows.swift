@@ -61,6 +61,7 @@ final class EnRenameWindow: EnToolWindow, NSTextFieldDelegate {
     private let regex = NSButton(checkboxWithTitle: "Regulärer Ausdruck", target: nil, action: nil)
     private let letters = NSPopUpButton()
     private var apply: NSButton!
+    private var shots: [URL: EnShot] = [:]      // jede Datei nur einmal lesen, die Vorschau läuft bei jedem Tastendruck
 
     init(_ c: EnController, files: [URL]) {
         self.files = files.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
@@ -72,6 +73,7 @@ final class EnRenameWindow: EnToolWindow, NSTextFieldDelegate {
         controls.addArrangedSubview(NSStackView(views: [label("Suchen"), find, label("Ersetzen"), repl, regex]))
         controls.addArrangedSubview(NSStackView(views: [label("Muster"), template, label("Zähler ab"), start, label("Stellen"), digits, letters]))
         controls.addArrangedSubview(label("Platzhalter: {name} bisheriger Name, {n} Zähler, {date} Änderungsdatum. Die Endung bleibt erhalten."))
+        controls.addArrangedSubview(label("Aus Fotos und Videos: {taken} Aufnahmedatum, {time} Uhrzeit, {camera} Kamera."))
         apply = button("Umbenennen", #selector(run)); footer.addArrangedSubview(apply)
         refresh()
     }
@@ -79,9 +81,13 @@ final class EnRenameWindow: EnToolWindow, NSTextFieldDelegate {
     @objc private func refresh() {
         let rule = EnRenameRule(find: find.stringValue, replace: repl.stringValue, regex: regex.state == .on, template: template.stringValue,
                                 start: Int(start.stringValue) ?? 1, digits: Int(digits.stringValue) ?? 2, letterCase: letters.indexOfSelectedItem)
-        items = EnRename.preview(files, rule); table.reloadData()
+        items = EnRename.preview(files, rule) { u in
+            if let s = self.shots[u] { return s }
+            let s = EnShot.read(u); self.shots[u] = s; return s
+        }
+        table.reloadData()
         let bad = items.filter { $0.problem != nil }.count, n = items.filter { $0.changed }.count
-        status.stringValue = bad > 0 ? "\(bad) Probleme – erst beheben" : "\(n) von \(items.count) werden umbenannt"
+        status.stringValue = bad > 0 ? "\(bad) Probleme – erst beheben (siehe Hinweis)" : "\(n) von \(items.count) werden umbenannt"
         apply.isEnabled = bad == 0 && n > 0
     }
     override func numberOfRows(in t: NSTableView) -> Int { items.count }
