@@ -54,7 +54,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
     }
     private func buildExtraMenu() {
         extraMenu.removeAllItems(); extraMenu.addItem(withTitle: "Extras")
-        for (title, cmd) in [("Mehrfach-Umbenennen …", "BatchRename"), ("Ordner synchronisieren …", "Sync"), ("Duplikate finden …", "Duplicates"), ("Server (SFTP/FTP) …", "Server"), ("Metadaten (EXIF) …", "Metadata"), ("Auswählen nach …", "SelectBy"), ("Speicherplatz …", "SizeBrowser"), ("Terminal hier öffnen", "Terminal"), ("Zu Favoriten hinzufügen", "AddFavorite"), ("In die Ablage legen", "AddToStack"), ("Kurzbefehle …", "Shortcuts"), ("Flache Ansicht", "Flat"), ("Miniaturen an/aus", "Thumbnails"), ("Miniaturen klein", "Thumbnails SIZE=64"), ("Miniaturen groß", "Thumbnails SIZE=160"), ("Ansicht für diesen Ordner merken", "RememberView"), ("Gemerkte Ansicht vergessen", "ForgetView")] {
+        for (title, cmd) in [("Mehrfach-Umbenennen …", "BatchRename"), ("Ordner synchronisieren …", "Sync"), ("Duplikate finden …", "Duplicates"), ("Server (SFTP/FTP) …", "Server"), ("Metadaten (EXIF) …", "Metadata"), ("Auswählen nach …", "SelectBy"), ("Speicherplatz …", "SizeBrowser"), ("Terminal hier öffnen", "Terminal"), ("Zu Favoriten hinzufügen", "AddFavorite"), ("In den Datei-Stack legen", "AddToStack"), ("Kurzbefehle …", "Shortcuts"), ("Flache Ansicht", "Flat"), ("Miniaturen an/aus", "Thumbnails"), ("Miniaturen klein", "Thumbnails SIZE=64"), ("Miniaturen groß", "Thumbnails SIZE=160"), ("Ansicht für diesen Ordner merken", "RememberView"), ("Gemerkte Ansicht vergessen", "ForgetView")] {
             let i = NSMenuItem(title: title, action: #selector(layoutPicked(_:)), keyEquivalent: ""); i.target = self; i.representedObject = cmd; extraMenu.menu!.addItem(i)
         }
     }
@@ -160,15 +160,18 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         jobBar.isHidden = true; stop.isHidden = true
 
         stack.setUp(self)
-        let v = NSStackView(views: [toolbar, viewBar, body, stack, utility]); v.orientation = .vertical; v.spacing = 0; v.alignment = .leading
+        let middle = NSStackView(views: [body, stack]); middle.orientation = .horizontal; middle.spacing = 0; middle.distribution = .fill; middle.alignment = .top
+        body.setContentHuggingPriority(.init(1), for: .horizontal)
+        let v = NSStackView(views: [toolbar, viewBar, middle, utility]); v.orientation = .vertical; v.spacing = 0; v.alignment = .leading
         v.distribution = .fill      // der Mittelteil nimmt allen Platz, Leisten und Werkzeugbereich behalten ihre Höhe
         body.setContentHuggingPriority(.init(1), for: .vertical); body.setContentCompressionResistancePriority(.init(1), for: .vertical)
+        middle.setContentHuggingPriority(.init(1), for: .vertical); middle.setContentCompressionResistancePriority(.init(1), for: .vertical)
         v.translatesAutoresizingMaskIntoConstraints = false
         let content = NSView(); content.addSubview(v); window.contentView = content
         NSLayoutConstraint.activate([v.topAnchor.constraint(equalTo: content.topAnchor), v.bottomAnchor.constraint(equalTo: content.bottomAnchor),
             v.leadingAnchor.constraint(equalTo: content.leadingAnchor), v.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            toolbar.widthAnchor.constraint(equalTo: v.widthAnchor), body.widthAnchor.constraint(equalTo: v.widthAnchor),
-            viewBar.widthAnchor.constraint(equalTo: v.widthAnchor), stack.widthAnchor.constraint(equalTo: v.widthAnchor), utility.widthAnchor.constraint(equalTo: v.widthAnchor)])
+            toolbar.widthAnchor.constraint(equalTo: v.widthAnchor), middle.widthAnchor.constraint(equalTo: v.widthAnchor), body.heightAnchor.constraint(equalTo: middle.heightAnchor), stack.heightAnchor.constraint(equalTo: middle.heightAnchor),
+            viewBar.widthAnchor.constraint(equalTo: v.widthAnchor), utility.widthAnchor.constraint(equalTo: v.widthAnchor)])
         apply()
         window.center()
     }
@@ -194,7 +197,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         ("sidebar.left", "Baum", \.showTree, "ToggleTree"), ("list.bullet.indent", "Zwei Bäume", \.dualTree, "ToggleDualTree"),
         ("rectangle.split.2x1", "Zwei Lister", \.dual, "ToggleDual"), ("rectangle.split.1x2", "Übereinander", \.vertical, "ToggleVertical"),
         ("eye", "Vorschau", \.showPreview, "TogglePreview"), ("info.circle", "Metadaten", \.showMeta, "ToggleMeta"),
-        ("rectangle.bottomthird.inset.filled", "Werkzeuge", \.showUtility, "ToggleUtility"), ("tray.full", "Ablage", \.showStack, "ToggleStack")]
+        ("rectangle.bottomthird.inset.filled", "Werkzeuge", \.showUtility, "ToggleUtility"), ("tray.full", "Datei-Stack", \.showStack, "ToggleStack")]
     private func buildViewBar() {
         for v in viewBar.arrangedSubviews { v.removeFromSuperview() }
         for (symbol, title, key, cmd) in EnController.viewToggles {
@@ -499,7 +502,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
             guard need() else { return }
             if !settings.showStack { toggle(\.showStack) }
             let n = EnStack.add(sel); EnStack.reload()
-            if n == 0 { message("Nichts Neues für die Ablage (Dateien aus Archiven erst herauskopieren)") }
+            if n == 0 { message("Nichts Neues für den Datei-Stack (Dateien aus Archiven erst herauskopieren)") }
         case "Search":
             if !settings.showUtility { toggle(\.showUtility) }
             utility.focusSearch()
@@ -661,7 +664,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         ("Ansicht für diesen Ordner merken", "RememberView", "m", [.command, .shift]), ("Lister tauschen", "Swap", "s", [.command, .option]), ("Im anderen Lister zeigen", "Duplicate", "o", [.command, .option]),
         ("Mehrfach-Umbenennen …", "BatchRename", "r", [.command, .shift]), ("Ordner synchronisieren …", "Sync", "a", [.command, .shift]),
         ("Duplikate finden …", "Duplicates", "d", [.command, .shift]), ("Server (SFTP/FTP) …", "Server", "k", .command), ("Metadaten (EXIF) …", "Metadata", "m", [.command, .control]), ("Auswählen nach …", "SelectBy", "a", [.command, .shift]),
-        ("Speicherplatz …", "SizeBrowser", "g", [.command, .control]), ("Terminal hier öffnen", "Terminal", "t", [.command, .control]), ("Kurzbefehle …", "Shortcuts", "k", [.command, .control]), ("In die Ablage legen", "AddToStack", "b", [.command, .control]), ("Neues Fenster", "NewWindow", "n", .command), ("Layout speichern …", "SaveLayout", "s", [.command, .shift]),
+        ("Speicherplatz …", "SizeBrowser", "g", [.command, .control]), ("Terminal hier öffnen", "Terminal", "t", [.command, .control]), ("Kurzbefehle …", "Shortcuts", "k", [.command, .control]), ("In den Datei-Stack legen", "AddToStack", "b", [.command, .control]), ("Neues Fenster", "NewWindow", "n", .command), ("Layout speichern …", "SaveLayout", "s", [.command, .shift]),
         ("Aufträge anzeigen", "Queue", "j", .command), ("Pause / Fortsetzen", "PauseJobs", "p", [.command, .option]), ("Auftrag abbrechen", "CancelJob", ".", .command),
         ("Anpassen …", "Customize", ",", .command)]
     @objc func menuCommand(_ m: NSMenuItem) { if let c = m.representedObject as? String { run(c) } }

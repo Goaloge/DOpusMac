@@ -58,7 +58,7 @@ Archive (zip, tar, gz, bz2, xz, 7z) öffnen sich per Doppelklick wie ein Ordner;
 
 Dazu kommen: Auswählen nach Name, Typ, Größe und Alter, eine Speicherplatz-Ansicht mit den größten Ordnern und Dateien, „Terminal hier öffnen“, Favoriten per Rechtsklick, macOS-Kurzbefehle (auch als Knopf in der Leiste) und eine farbige Quelltext-Vorschau.
 
-Die **Ablage** ist ein Feld im Fenster: Dateien und Ordner aus beliebigen Orten (auch aus dem Finder) darauf ziehen und dann gemeinsam verschieben oder kopieren – per Knopf oder indem man den Stapel an „⠿ Stapel ziehen“ herauszieht. Sie bleibt über Neustarts erhalten.
+Der **Datei-Stack** ist ein großes Feld rechts im Fenster: Dateien und Ordner aus beliebigen Orten (auch aus dem Finder) darauf ziehen und dann gemeinsam verschieben oder kopieren – per Knopf oder indem man den Stapel an „⠿ Stapel ziehen“ herauszieht. Sie bleibt über Neustarts erhalten.
 
 Umschaltbar sind Baum (gemeinsam oder je Lister), ein oder zwei Lister, übereinander, Vorschau (F7), Metadaten mit Tags (F9) und der untere Bereich mit Suche, Protokoll und Rückgängig-Liste. Neuer Ordner liegt auf Cmd+Shift+N.
 

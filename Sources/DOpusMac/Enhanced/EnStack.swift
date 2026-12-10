@@ -1,6 +1,6 @@
 import AppKit
 
-/// Die Ablage: gesammelte Dateien aus beliebigen Orten. Gemerkt werden nur die Pfade, die Dateien bleiben wo sie sind.
+/// Der Datei-Stack: gesammelte Dateien aus beliebigen Orten. Gemerkt werden nur die Pfade, die Dateien bleiben wo sie sind.
 enum EnStack {
     static var file: URL { EnStore.dir.appendingPathComponent("ablage.json") }
     private(set) static var items: [URL] = load()
@@ -60,41 +60,101 @@ final class EnStackHandle: NSTextField, NSDraggingSource {
     }
 }
 
-/// Das Ablage-Feld im Fenster: Ziel für Drag and Drop, darunter die gesammelten Dateien.
+/// Zeichen wie auf dem Sammelpunkt-Schild: vier Pfeile zur Mitte, dort ein Dateistapel.
+enum EnStackIcon {
+    static func image(_ size: CGFloat) -> NSImage {
+        NSImage(size: NSSize(width: size, height: size), flipped: false) { r in
+            let s = r.width / 100
+            NSColor(calibratedRed: 0.0, green: 0.55, blue: 0.27, alpha: 1).setFill()
+            NSBezierPath(roundedRect: r, xRadius: 14 * s, yRadius: 14 * s).fill()
+            NSColor.white.setFill()
+            for (sx, sy) in [(1.0, 1.0), (-1, 1), (-1, -1), (1, -1)] as [(CGFloat, CGFloat)] {
+                // Pfeil von der Ecke zur Mitte, für die vier Ecken gespiegelt
+                let p = NSBezierPath()
+                // Spitze zur Mitte (unten links gezeichnet, für die anderen Ecken gespiegelt)
+                let points: [(CGFloat, CGFloat)] = [(36, 36), (36, 15), (29, 22), (16, 9), (9, 16), (22, 29), (15, 36)]
+                for (i, q) in points.enumerated() {
+                    let pt = NSPoint(x: (50 + sx * (q.0 - 50)) * s, y: (50 + sy * (q.1 - 50)) * s)
+                    if i == 0 { p.move(to: pt) } else { p.line(to: pt) }
+                }
+                p.close(); p.fill()
+            }
+            for k in [2, 1, 0] as [CGFloat] {
+                let page = NSBezierPath(roundedRect: NSRect(x: (39 + k * 3) * s, y: (36 + k * 3) * s, width: 16 * s, height: 22 * s), xRadius: 2 * s, yRadius: 2 * s)
+                NSColor.white.setFill(); page.fill()
+                NSColor(calibratedRed: 0.0, green: 0.55, blue: 0.27, alpha: 1).setStroke(); page.lineWidth = 2 * s; page.stroke()
+            }
+            return true
+        }
+    }
+}
+
+/// Gestrichelter Rahmen der leeren Ablagefläche.
+private final class EnStackDropArea: NSStackView {
+    override func draw(_ dirty: NSRect) {
+        let p = NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 2), xRadius: 12, yRadius: 12)
+        p.lineWidth = 2; p.setLineDash([8, 5], count: 2, phase: 0)
+        NSColor.tertiaryLabelColor.setStroke(); p.stroke()
+    }
+}
+
+/// Der Datei-Stack: großes Feld rechts im Fenster, Ziel für Drag and Drop.
 final class EnStackView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     unowned var owner: EnController!
-    private let table = NSTableView(), title = NSTextField(labelWithString: ""), empty = NSTextField(labelWithString: "Dateien und Ordner hierher ziehen")
-    private let handle = EnStackHandle(labelWithString: "⠿ Stapel ziehen")
+    private let table = NSTableView(), count = NSTextField(labelWithString: "")
+    private let empty = EnStackDropArea()
+    private let handle = EnStackHandle(labelWithString: "⠿  Ganzen Stapel ziehen")
     private var buttons: [NSButton] = []
 
     func setUp(_ c: EnController) {
         owner = c; wantsLayer = true
-        for (id, name, w) in [("name", "Name", 260.0), ("dir", "Liegt in", 600)] {
-            let col = NSTableColumn(identifier: .init(id)); col.title = name; col.width = w; table.addTableColumn(col)
-        }
-        table.dataSource = self; table.delegate = self; table.allowsMultipleSelection = true; table.rowHeight = 18
-        table.registerForDraggedTypes([.fileURL]); table.setDraggingSourceOperationMask([.copy, .move], forLocal: true)
-        table.setDraggingSourceOperationMask([.copy, .move], forLocal: false)
-        let sc = NSScrollView(); sc.documentView = table; sc.hasVerticalScroller = true; sc.borderType = .bezelBorder
-        func b(_ t: String, _ a: Selector) -> NSButton { let b = NSButton(title: t, target: self, action: a); b.controlSize = .small; b.bezelStyle = .rounded; buttons.append(b); return b }
+        let col = NSTableColumn(identifier: .init("name")); col.width = 290; table.addTableColumn(col); table.headerView = nil
+        table.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
+        table.dataSource = self; table.delegate = self; table.allowsMultipleSelection = true; table.rowHeight = 40
+        table.setDraggingSourceOperationMask([.copy, .move], forLocal: true); table.setDraggingSourceOperationMask([.copy, .move], forLocal: false)
+        // Das ganze Feld nimmt an, nicht nur die Liste
+        table.registerForDraggedTypes([.fileURL]); registerForDraggedTypes([.fileURL])
+        let sc = NSScrollView(); sc.documentView = table; sc.hasVerticalScroller = true; sc.autohidesScrollers = true; sc.borderType = .bezelBorder
+
+        let icon = NSImageView(image: EnStackIcon.image(44))
+        let title = NSTextField(labelWithString: "Datei-Stack"); title.font = .boldSystemFont(ofSize: 18)
+        count.font = .systemFont(ofSize: 11); count.textColor = .secondaryLabelColor
+        let names = NSStackView(views: [title, count]); names.orientation = .vertical; names.alignment = .leading; names.spacing = 0
+        let head = NSStackView(views: [icon, names, NSView()]); head.spacing = 10
+
+        let big = NSImageView(image: EnStackIcon.image(128))
+        let hint = NSTextField(wrappingLabelWithString: "Dateien und Ordner\nhierher ziehen"); hint.alignment = .center
+        hint.font = .systemFont(ofSize: 15); hint.textColor = .secondaryLabelColor
+        // Bildfelder sind selbst Ziehziele und würden das Ablegen abfangen
+        icon.unregisterDraggedTypes(); big.unregisterDraggedTypes()
+        empty.orientation = .vertical; empty.alignment = .centerX; empty.spacing = 16; empty.setViews([big, hint], in: .center)
+
         handle.urls = { [weak self] in self?.chosen ?? [] }
         handle.toolTip = "Auf einen Ordner ziehen verschiebt, mit Wahltaste kopiert"
-        let head = NSStackView(views: [title, handle, NSView(), b("Verschieben nach …", #selector(moveTo)), b("Kopieren nach …", #selector(copyTo)),
-                                       b("Ins Ziel verschieben", #selector(moveDest)), b("Herausnehmen", #selector(removeSelected)), b("Leeren", #selector(clear))])
-        title.font = .boldSystemFont(ofSize: 12); empty.textColor = .secondaryLabelColor
-        for v in [head, sc, empty] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
-        NSLayoutConstraint.activate([
-            head.topAnchor.constraint(equalTo: topAnchor, constant: 4), head.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8), head.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            sc.topAnchor.constraint(equalTo: head.bottomAnchor, constant: 4), sc.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
-            sc.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8), sc.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            empty.centerXAnchor.constraint(equalTo: sc.centerXAnchor), empty.centerYAnchor.constraint(equalTo: sc.centerYAnchor, constant: 8),
-            heightAnchor.constraint(equalToConstant: 130)])
+        handle.font = .boldSystemFont(ofSize: 13); handle.alignment = .center
+        func b(_ t: String, _ a: Selector) -> NSButton { let b = NSButton(title: t, target: self, action: a); b.bezelStyle = .rounded; buttons.append(b); return b }
+        let actions = NSStackView(views: [b("Verschieben nach …", #selector(moveTo)), b("Kopieren nach …", #selector(copyTo)),
+                                          b("Ins Ziel verschieben", #selector(moveDest)), b("Herausnehmen", #selector(removeSelected)), b("Leeren", #selector(clear))])
+        actions.orientation = .vertical; actions.spacing = 4
+
+        for v in [head, sc, empty, handle, actions] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
+        var rules = [widthAnchor.constraint(equalToConstant: 320),
+            head.topAnchor.constraint(equalTo: topAnchor, constant: 10),
+            sc.topAnchor.constraint(equalTo: head.bottomAnchor, constant: 10), sc.bottomAnchor.constraint(equalTo: handle.topAnchor, constant: -10),
+            empty.topAnchor.constraint(equalTo: sc.topAnchor), empty.bottomAnchor.constraint(equalTo: sc.bottomAnchor),
+            empty.leadingAnchor.constraint(equalTo: sc.leadingAnchor), empty.trailingAnchor.constraint(equalTo: sc.trailingAnchor),
+            handle.bottomAnchor.constraint(equalTo: actions.topAnchor, constant: -10), actions.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10)]
+        for v in [head, sc, handle, actions] as [NSView] {
+            rules += [v.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10), v.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10)]
+        }
+        rules += buttons.map { $0.widthAnchor.constraint(equalTo: actions.widthAnchor) }
+        NSLayoutConstraint.activate(rules)
         update()
     }
     func update() {
         table.reloadData()
         let n = EnStack.items.count
-        title.stringValue = n == 0 ? "Ablage" : "Ablage: \(n) \(n == 1 ? "Objekt" : "Objekte")"
+        count.stringValue = n == 0 ? "Sammelpunkt für deine Dateien" : "\(n) \(n == 1 ? "Objekt" : "Objekte") gesammelt"
         empty.isHidden = n > 0; handle.isHidden = n == 0; buttons.forEach { $0.isEnabled = n > 0 }
     }
     /// Die Markierten, ohne Markierung alles.
@@ -123,11 +183,17 @@ final class EnStackView: NSView, NSTableViewDataSource, NSTableViewDelegate {
 
     func numberOfRows(in t: NSTableView) -> Int { EnStack.items.count }
     func tableView(_ t: NSTableView, viewFor col: NSTableColumn?, row: Int) -> NSView? {
-        let u = EnStack.items[row], isName = col!.identifier.rawValue == "name"
-        let l = NSTextField(labelWithString: isName ? u.lastPathComponent : (u.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath)
-        l.lineBreakMode = .byTruncatingMiddle; l.toolTip = u.path
-        if !FileManager.default.fileExists(atPath: u.path) { l.textColor = .systemRed } else if !isName { l.textColor = .secondaryLabelColor }
-        return l
+        let u = EnStack.items[row], there = FileManager.default.fileExists(atPath: u.path)
+        let icon = NSImageView(image: NSWorkspace.shared.icon(forFile: u.path))
+        icon.unregisterDraggedTypes()
+        icon.widthAnchor.constraint(equalToConstant: 30).isActive = true; icon.heightAnchor.constraint(equalToConstant: 30).isActive = true
+        let name = NSTextField(labelWithString: u.lastPathComponent), dir = NSTextField(labelWithString: (u.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath)
+        dir.font = .systemFont(ofSize: 10); dir.textColor = .secondaryLabelColor
+        if !there { name.textColor = .systemRed }
+        for l in [name, dir] { l.lineBreakMode = .byTruncatingMiddle; l.setContentCompressionResistancePriority(.defaultLow, for: .horizontal) }
+        let text = NSStackView(views: [name, dir]); text.orientation = .vertical; text.alignment = .leading; text.spacing = 0
+        let row = NSStackView(views: [icon, text]); row.spacing = 8; row.toolTip = u.path
+        return row
     }
     func tableView(_ t: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? { EnStack.items[row] as NSURL }
     func tableView(_ t: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int, proposedDropOperation op: NSTableView.DropOperation) -> NSDragOperation {
@@ -143,4 +209,12 @@ final class EnStackView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     func tableView(_ t: NSTableView, draggingSession s: NSDraggingSession, endedAt p: NSPoint, operation: NSDragOperation) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { EnStack.reload() }
     }
+
+    // Ablegen auf Kopf, leere Fläche oder Rand
+    override func draggingEntered(_ info: NSDraggingInfo) -> NSDragOperation {
+        if info.draggingSource as? NSTableView === table || info.draggingSource is EnStackHandle { return [] }
+        return info.draggingSourceOperationMask.contains(.copy) ? .copy : .generic
+    }
+    override func draggingUpdated(_ info: NSDraggingInfo) -> NSDragOperation { draggingEntered(info) }
+    override func performDragOperation(_ info: NSDraggingInfo) -> Bool { tableView(table, acceptDrop: info, row: -1, dropOperation: .on) }
 }
