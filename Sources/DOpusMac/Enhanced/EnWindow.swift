@@ -54,7 +54,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
     }
     private func buildExtraMenu() {
         extraMenu.removeAllItems(); extraMenu.addItem(withTitle: "Extras")
-        for (title, cmd) in [("Mehrfach-Umbenennen …", "BatchRename"), ("Ordner synchronisieren …", "Sync"), ("Duplikate finden …", "Duplicates"), ("Flache Ansicht", "Flat"), ("Miniaturen an/aus", "Thumbnails"), ("Miniaturen klein", "Thumbnails SIZE=64"), ("Miniaturen groß", "Thumbnails SIZE=160"), ("Ansicht für diesen Ordner merken", "RememberView"), ("Gemerkte Ansicht vergessen", "ForgetView")] {
+        for (title, cmd) in [("Mehrfach-Umbenennen …", "BatchRename"), ("Ordner synchronisieren …", "Sync"), ("Duplikate finden …", "Duplicates"), ("Server (SFTP/FTP) …", "Server"), ("Flache Ansicht", "Flat"), ("Miniaturen an/aus", "Thumbnails"), ("Miniaturen klein", "Thumbnails SIZE=64"), ("Miniaturen groß", "Thumbnails SIZE=160"), ("Ansicht für diesen Ordner merken", "RememberView"), ("Gemerkte Ansicht vergessen", "ForgetView")] {
             let i = NSMenuItem(title: title, action: #selector(layoutPicked(_:)), keyEquivalent: ""); i.target = self; i.representedObject = cmd; extraMenu.menu!.addItem(i)
         }
     }
@@ -313,7 +313,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
     private func markSource() { panes.forEach { $0.setSource($0.side == source) } }
     func otherPane() { guard settings.dual else { return }; let p = panes[1 - source]; window.makeFirstResponder(p.icons ? p.grid : p.table); activate(p) }
     func paneMoved(_ p: EnPane) {
-        settings.tabs[p.side] = p.tabs.map { ($0.path as NSString).abbreviatingWithTildeInPath }
+        settings.tabs[p.side] = p.tabs.map { (EnArchive.persistable($0).path as NSString).abbreviatingWithTildeInPath }
         save()
     }
     func selectionChanged(_ p: EnPane) {
@@ -357,6 +357,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         return n
     }
     func refresh() { panes.forEach { $0.read() } }
+    func refreshAll() { EnController.all.forEach { $0.refresh() }; if !EnController.all.contains(where: { $0 === self }) { refresh() } }
 
     // MARK: Befehle
     @objc private func toolClicked(_ b: NSButton) { if b.tag < settings.buttons.count { run(settings.buttons[b.tag].command) } }
@@ -371,7 +372,13 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         let p = panes[source], sel = p.selection.map { $0.url }
         func need() -> Bool { if sel.isEmpty { message("Nichts markiert") }; return !sel.isEmpty }
         func toggle(_ k: WritableKeyPath<EnSettings, Bool>) { settings[keyPath: k].toggle(); save(); apply() }
+        // Archive sind nur lesbar: nichts darin ändern
+        if ["MakeDir", "Rename", "Delete", "BatchRename", "Label"].contains(c.name) && EnArchive.contains(p.url)
+            || c.name == "Sync" && EnArchive.contains(dest.url) {
+            message("Archive sind nur lesbar. Kopiere die Dateien heraus, um sie zu ändern."); return
+        }
         switch c.name {
+        case "Server": openTool(EnServerWindow(self))
         case "Back": p.goBack()
         case "Forward": p.goForward()
         case "Up": p.goUp()
@@ -533,12 +540,14 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
     private func finish(_ r: EnResult) {
         if !r.done.isEmpty { history.append(r.done) }
         if !r.errors.isEmpty { alert(r.errors.prefix(10).joined(separator: "\n")) }
-        message("\(r.done.count) Objekte in den Papierkorb gelegt"); refresh()
+        note("\(r.done.count) Objekte in den Papierkorb gelegt"); refresh()
     }
 
     /// Kopieren/Verschieben im Hintergrund mit Fortschritt; Rückfrage bei vorhandenem Ziel.
     func transfer(_ files: [URL], to dir: URL, move: Bool, onlyNewer: Bool = false, verify: Bool = false) {
         guard !files.isEmpty else { return }
+        if EnArchive.contains(dir) { message("In ein Archiv kann nicht geschrieben werden"); return }
+        let move = move && !files.contains { EnArchive.contains($0) }        // aus Archiven wird nur kopiert
         let verb = move ? "Verschiebe" : "Kopiere"
         let what = files.count == 1 ? files[0].lastPathComponent : "\(files.count) Objekte"
         let job = EnJob("\(move ? "Verschieben" : "Kopieren"): \(what) → \(dir.path)")
@@ -587,7 +596,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
                 // Kopien werden beim Rückgängig nicht gelöscht, nur Verschiebungen zurückgenommen
                 if move && !r.done.isEmpty { self.history.append(r.done) }
                 if !r.errors.isEmpty { self.alert(r.errors.prefix(10).joined(separator: "\n")) }
-                self.message("\(r.done.count) Objekte \(move ? "verschoben" : "kopiert")" + (job.cancelled ? " (abgebrochen)" : ""))
+                self.note("\(r.done.count) Objekte \(move ? "verschoben" : "kopiert")" + (job.cancelled ? " (abgebrochen)" : ""))
                 self.refresh()
             }
         }
@@ -614,7 +623,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         ("Versteckte Dateien", "ToggleHidden", ".", [.command, .shift]), ("Flache Ansicht", "Flat", "f", [.command, .shift]),
         ("Ansicht für diesen Ordner merken", "RememberView", "m", [.command, .shift]), ("Lister tauschen", "Swap", "s", [.command, .option]), ("Im anderen Lister zeigen", "Duplicate", "o", [.command, .option]),
         ("Mehrfach-Umbenennen …", "BatchRename", "r", [.command, .shift]), ("Ordner synchronisieren …", "Sync", "a", [.command, .shift]),
-        ("Duplikate finden …", "Duplicates", "d", [.command, .shift]), ("Neues Fenster", "NewWindow", "n", .command), ("Layout speichern …", "SaveLayout", "s", [.command, .shift]),
+        ("Duplikate finden …", "Duplicates", "d", [.command, .shift]), ("Server (SFTP/FTP) …", "Server", "k", .command), ("Neues Fenster", "NewWindow", "n", .command), ("Layout speichern …", "SaveLayout", "s", [.command, .shift]),
         ("Aufträge anzeigen", "Queue", "j", .command), ("Pause / Fortsetzen", "PauseJobs", "p", [.command, .option]), ("Auftrag abbrechen", "CancelJob", ".", .command),
         ("Anpassen …", "Customize", ",", .command)]
     @objc func menuCommand(_ m: NSMenuItem) { if let c = m.representedObject as? String { run(c) } }

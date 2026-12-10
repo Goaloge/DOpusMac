@@ -646,6 +646,63 @@ if args.contains("--selftest") {
         check("EN Skript Parameter", String(data: out.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) == "x $(echo nein)|/a b'c\n")
         check("EN Menüs speichern", (try? JSONDecoder().decode(EnSettings.self, from: JSONEncoder().encode(s))) == s)
     }
+    do {
+        let td = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("dopus-net-\(getpid())"), fm = FileManager.default
+        try! fm.createDirectory(at: td.appendingPathComponent("a/in ner"), withIntermediateDirectories: true)
+        try! "inhalt".write(to: td.appendingPathComponent("a/in ner/x \"y\" *.txt"), atomically: true, encoding: .utf8)
+        let z = td.appendingPathComponent("p.zip"), pr = Process(); pr.executableURL = URL(fileURLWithPath: "/usr/bin/bsdtar")
+        pr.arguments = ["-a", "-cf", z.path, "-C", td.path, "a"]; try! pr.run(); pr.waitUntilExit()
+        let ex = try! EnArchive.extract(z); EnArchive.register(ex, z)
+        check("EN Archiv öffnen", fm.fileExists(atPath: ex.appendingPathComponent("a/in ner").path) && EnArchive.contains(ex)
+            && EnArchive.persistable(ex.appendingPathComponent("a")).path == td.path)
+        try! "kein archiv".write(to: td.appendingPathComponent("kaputt.zip"), atomically: true, encoding: .utf8)
+        check("EN Archiv kaputt", (try? EnArchive.extract(td.appendingPathComponent("kaputt.zip"))) == nil)
+
+        let list = EnRemote.parseList("drwxr-xr-x 2 u g 96 Dec 10 21:00 Ordner\r\n-rw-r--r-- 1 u g 6 Jan  3  2025 a b.txt\r\nlrwxr-xr-x 1 u g 1 Dec 10 21:00 l -> /etc\r\n-rw-r--r-- 1 u g 1 Dec 10 21:00 ../böse\r\ndrwx 2 u g 1 Dec 10 21:00 ..\r\n")
+        check("EN Serverliste", list.map { $0.name } == ["Ordner", "a b.txt", "l"] && list[0].isDir && list[1].size == 6)
+
+        var r = EnRemote(server: EnServer()); r.sftpDirect = "/usr/libexec/sftp-server"
+        let remote = td.appendingPathComponent("server"), local = td.appendingPathComponent("lokal")
+        try! fm.createDirectory(at: remote, withIntermediateDirectories: true); try! fm.createDirectory(at: local, withIntermediateDirectories: true)
+        do {
+            try r.upload(td.appendingPathComponent("a"), to: remote.path, progress: { _ in })
+            let l = try r.list(remote.path)
+            check("EN SFTP hochladen", l.items.map { $0.name } == ["a"] && fm.contentsEqual(atPath: remote.appendingPathComponent("a/in ner/x \"y\" *.txt").path, andPath: td.appendingPathComponent("a/in ner/x \"y\" *.txt").path))
+            try r.download(l.items[0], in: l.dir, to: local, progress: { _ in })
+            try r.download(l.items[0], in: l.dir, to: local, progress: { _ in })
+            check("EN SFTP laden ohne Überschreiben", fm.fileExists(atPath: local.appendingPathComponent("a/in ner/x \"y\" *.txt").path) && fm.fileExists(atPath: local.appendingPathComponent("a 2").path))
+            try r.makeDir(remote.path + "/neu"); try r.rename(remote.path + "/neu", remote.path + "/umbenannt")
+            check("EN SFTP Ordner umbenennen", fm.fileExists(atPath: remote.appendingPathComponent("umbenannt").path))
+            try r.delete(l.items[0], in: l.dir, progress: { _ in })
+            check("EN SFTP löschen", !fm.fileExists(atPath: remote.appendingPathComponent("a").path) && fm.fileExists(atPath: local.appendingPathComponent("a").path))
+        } catch { check("EN SFTP: \(error.localizedDescription)", false) }
+        var bad = EnRemote(server: EnServer(kind: "sftp", host: "-oProxyCommand=x"))
+        check("EN Servername geprüft", (try? bad.list("")) == nil)
+        bad.server = EnServer(kind: "ftp", host: "a b"); check("EN FTP-Name geprüft", (try? bad.list("")) == nil)
+        check("EN Server ohne Passwort", !String(decoding: try! JSONEncoder().encode(EnServer()), as: UTF8.self).lowercased().contains("pass"))
+        // FTP nur, wenn tests/ftp-testserver.py läuft: DOPUS_FTP_TEST=<Port>
+        if let port = ProcessInfo.processInfo.environment["DOPUS_FTP_TEST"].flatMap({ Int($0) }) {
+            var f = EnRemote(server: EnServer(kind: "ftp", host: "127.0.0.1", port: port, user: "test"), password: "geheim")
+            let local2 = td.appendingPathComponent("lokal2"); try! fm.createDirectory(at: local2, withIntermediateDirectories: true)
+            do {
+                try! fm.createDirectory(at: td.appendingPathComponent("f ü/leer"), withIntermediateDirectories: true)
+                try! "ftp".write(to: td.appendingPathComponent("f ü/ä #1;?.txt"), atomically: true, encoding: .utf8)
+                try f.upload(td.appendingPathComponent("f ü"), to: "", progress: { _ in })
+                let l = try f.list("")
+                let inner = try f.list("f ü").items.map { $0.name }
+                check("EN FTP hochladen", l.items.contains { $0.name == "f ü" && $0.isDir } && inner == ["leer", "ä #1;?.txt"])
+                try f.download(l.items.first { $0.name == "f ü" }!, in: "", to: local2, progress: { _ in })
+                check("EN FTP laden", (try? String(contentsOf: local2.appendingPathComponent("f ü/ä #1;?.txt"), encoding: .utf8)) == "ftp")
+                try f.makeDir("neu"); try f.rename("neu", "um benannt")
+                check("EN FTP umbenennen", try f.list("").items.contains { $0.name == "um benannt" })
+                for i in try f.list("").items { try f.delete(i, in: "", progress: { _ in }) }
+                check("EN FTP löschen", try f.list("").items.isEmpty)
+                f.password = "falsch"
+                check("EN FTP falsches Passwort", (try? f.list("")) == nil)
+            } catch { check("EN FTP: \(error.localizedDescription)", false) }
+        }
+        try? fm.removeItem(at: td); EnArchive.cleanUp()
+    }
     check("EN neue Befehle", ["ToggleMeta", "ToggleUtility", "ToggleDualTree", "Swap", "Duplicate", "Search"].allSatisfy { EnCommand($0) != nil })
     try? en_efm.removeItem(at: en_ed)
     print(fails == 0 ? "ALLE OK" : "\(fails) FEHLER"); exit(fails == 0 ? 0 : 1)
@@ -671,6 +728,7 @@ editMenu.addItem(withTitle: "Alles auswählen", action: #selector(NSText.selectA
 editItem.submenu = editMenu
 menu.addItem(editItem)
 menu.addItem(EnController.menuItem())
+NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in EnArchive.cleanUp() }
 app.mainMenu = menu
 
 app.run()

@@ -179,7 +179,9 @@ final class EnPane: NSView, NSMenuDelegate, NSTableViewDataSource, NSTableViewDe
         tabBar.addArrangedSubview(NSView())
         for v in crumbs.arrangedSubviews { v.removeFromSuperview() }
         var parts: [URL] = [url]
-        while parts[0].path != "/" { parts.insert(parts[0].deletingLastPathComponent(), at: 0) }
+        let inArchive = EnArchive.containing(url)
+        let top = inArchive?.dir.path ?? "/"        // im Archiv beginnt der Pfad beim Archivnamen
+        while parts[0].path != top && parts[0].path != "/" { parts.insert(parts[0].deletingLastPathComponent(), at: 0) }
         for (i, p) in parts.enumerated().suffix(4) {
             if i > 0 { let sep = NSTextField(labelWithString: "›"); sep.textColor = s.color("panelText"); crumbs.addArrangedSubview(sep) }
             let b = NSButton(title: "", target: self, action: #selector(crumbClicked(_:))); b.isBordered = false; b.identifier = .init(p.path)
@@ -202,7 +204,11 @@ final class EnPane: NSView, NSMenuDelegate, NSTableViewDataSource, NSTableViewDe
     }
     func goBack() { if let u = back.popLast() { forward.append(url); go(u, record: false) } }
     func goForward() { if let u = forward.popLast() { back.append(url); go(u, record: false) } }
-    func goUp() { if url.path != "/" { go(url.deletingLastPathComponent()) } }
+    func goUp() {
+        // aus der Wurzel eines Archivs zurück zum Ordner, in dem es liegt
+        if let a = EnArchive.containing(url), a.dir.path == url.path { go(a.archive.deletingLastPathComponent()); select(a.archive) }
+        else if url.path != "/" { go(url.deletingLastPathComponent()) }
+    }
 
     func read() {
         let keep = Set(selection.map { $0.url.path })
@@ -266,7 +272,7 @@ final class EnPane: NSView, NSMenuDelegate, NSTableViewDataSource, NSTableViewDe
         let sel = selection, bytes = sel.reduce(0) { $0 + $1.size }
         let free = (try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage ?? 0
         let f = ByteCountFormatter()
-        status.stringValue = (sel.isEmpty ? "\(items.count) Objekte" : "\(sel.count) von \(items.count) markiert · \(f.string(fromByteCount: Int64(bytes)))") + " · \(f.string(fromByteCount: free)) frei" + (flat ? " · flache Ansicht" + (flatCut ? " (nur die ersten \(EnFlat.limit))" : "") : "")
+        status.stringValue = (sel.isEmpty ? "\(items.count) Objekte" : "\(sel.count) von \(items.count) markiert · \(f.string(fromByteCount: Int64(bytes)))") + " · \(f.string(fromByteCount: free)) frei" + (EnArchive.contains(url) ? " · Archiv (nur lesen)" : "") + (flat ? " · flache Ansicht" + (flatCut ? " (nur die ersten \(EnFlat.limit))" : "") : "")
     }
 
     @objc private func tabClicked(_ b: NSButton) { tab = b.tag; back = []; forward = []; flat = false; apply(); read(); owner?.activate(self); owner?.paneMoved(self) }
@@ -275,7 +281,24 @@ final class EnPane: NSView, NSMenuDelegate, NSTableViewDataSource, NSTableViewDe
     @objc private func crumbClicked(_ b: NSButton) { owner?.activate(self); go(URL(fileURLWithPath: b.identifier!.rawValue)) }
     @objc private func openClicked() { let r = table.clickedRow; if r >= 0 && r < items.count { open(items[r]) } }
     func openSelection() { if let i = selection.first { open(i) } }
-    private func open(_ i: EnItem) { if i.isDir { go(i.url) } else { NSWorkspace.shared.open(i.url) } }
+    private func open(_ i: EnItem) {
+        if i.isDir { go(i.url) } else if EnArchive.isArchive(i.url) { openArchive(i.url) } else { NSWorkspace.shared.open(i.url) }
+    }
+    /// Archiv entpacken (im Hintergrund) und wie einen Ordner zeigen.
+    private func openArchive(_ a: URL) {
+        status.stringValue = "Entpacke \(a.lastPathComponent) …"
+        let from = url.path
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let result = Result { try EnArchive.extract(a) }
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                switch result {
+                case .success(let dir): EnArchive.register(dir, a); if self.url.path == from { self.go(dir) }
+                case .failure(let e): self.updateStatus(); self.owner?.message(e.localizedDescription)
+                }
+            }
+        }
+    }
 
     private func key(_ e: NSEvent) -> Bool {
         switch e.keyCode {

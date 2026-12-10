@@ -40,6 +40,7 @@ struct EnSettings: Codable, Equatable {
     var userMenu: [EnButton] = []             // Menü Enhanced → Eigene
     var keys: [String: String] = [:]          // Befehl → Tastenkürzel („“ = keines)
     var scripts: [String: String] = [:]       // Name → Shell-Skript
+    var servers: [EnServer] = []
     var folderViews: [String: EnFolderView] = [:]   // Ordnerpfad → gemerkte Ansicht
     var thumbnails = true
     var thumbSize = 64.0
@@ -83,6 +84,7 @@ struct EnSettings: Codable, Equatable {
         showMeta = v(.showMeta, s.showMeta); showUtility = v(.showUtility, s.showUtility); utilityTab = v(.utilityTab, s.utilityTab)
         layouts = v(.layouts, s.layouts)
         contextMenu = v(.contextMenu, s.contextMenu); userMenu = v(.userMenu, s.userMenu); keys = v(.keys, s.keys); scripts = v(.scripts, s.scripts)
+        servers = v(.servers, s.servers)
         folderViews = v(.folderViews, s.folderViews); thumbnails = v(.thumbnails, s.thumbnails)
         thumbSize = min(256, max(32, v(.thumbSize, s.thumbSize)))
         if iconView.count != 2 { iconView = s.iconView }
@@ -136,7 +138,7 @@ struct EnCommand: Equatable {
     var args: [String: String] = [:]
     var flags: Set<String> = []
     static let all = ["Back", "Forward", "Up", "Go", "Reload", "Copy", "Move", "MakeDir", "Rename", "Delete", "Undo", "Zip", "Open", "Reveal",
-        "CopyPath", "NewTab", "CloseTab", "ToggleTree", "TogglePreview", "ToggleDual", "ToggleVertical", "ToggleView", "ToggleHidden", "ToggleDualTree", "Flat", "RememberView", "ForgetView", "Label", "Thumbnails", "ToggleMeta", "ToggleUtility", "Queue", "PauseJobs", "CancelJob", "CancelAllJobs", "Search", "Swap", "Duplicate", "BatchRename", "Sync", "Duplicates", "NewWindow", "SaveLayout", "LoadLayout", "DeleteLayout", "Customize", "Retro", "Run", "Script"]
+        "CopyPath", "NewTab", "CloseTab", "ToggleTree", "TogglePreview", "ToggleDual", "ToggleVertical", "ToggleView", "ToggleHidden", "ToggleDualTree", "Flat", "RememberView", "ForgetView", "Label", "Thumbnails", "ToggleMeta", "ToggleUtility", "Queue", "PauseJobs", "CancelJob", "CancelAllJobs", "Search", "Swap", "Duplicate", "BatchRename", "Sync", "Duplicates", "NewWindow", "SaveLayout", "LoadLayout", "DeleteLayout", "Customize", "Retro", "Run", "Script", "Server"]
     init?(_ text: String) {
         var tokens: [String] = [], cur = "", quoted = false, has = false
         for ch in text {
