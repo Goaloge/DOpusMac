@@ -847,6 +847,26 @@ if args.contains("--selftest") {
         check("EN Bild kaputt", (try? EnImageJob(turn: 1).run(td.appendingPathComponent("fehlt.jpg"))) == nil)
         try? fm.removeItem(at: td)
     }
+    do {
+        let td = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("dopus-tags-\(getpid())"), fm = FileManager.default
+        try! fm.createDirectory(at: td, withIntermediateDirectories: true)
+        let t = EnAudioNames.parse("03 - Die Band - Ein Lied", "{track} - {artist} - {title}")
+        check("EN Tags aus Name", t == ["track": "3", "artist": "Die Band", "title": "Ein Lied"] && EnAudioNames.parse("Lied", "{track} - {title}") == nil)
+        check("EN Name aus Tags", EnAudioNames.name(t!, "{track} {artist}: {title}").name == "03 Die Band- Ein Lied" && EnAudioNames.name([:], "{title}").missing == ["Titel"])
+        let u = ["a/1.mp3", "a/2.mp3", "b/1.mp3"].map { td.appendingPathComponent($0) }
+        check("EN Titelnummern", EnAudioNames.numbers(u, start: 1, total: true, perFolder: true) == ["1/2", "2/2", "1/1"] && EnAudioNames.numbers(u, start: 5, total: false, perFolder: false) == ["5", "6", "7"])
+        check("EN Umbenennen doppelt", EnAudioNames.renames([(u[0], ["title": "x"]), (u[1], ["title": "x"])], "{title}").allSatisfy { $0.problem == "Name doppelt" })
+        // Echte Datei: Tags aus dem Namen hineinschreiben und wieder lesen
+        let wav = td.appendingPathComponent("07 - Probe.wav")
+        func le(_ v: Int, _ n: Int) -> [UInt8] { (0..<n).map { UInt8((v >> (8 * $0)) & 255) } }
+        var d: [UInt8] = Array("RIFF".utf8) + le(36 + 800, 4) + Array("WAVEfmt ".utf8) + le(16, 4) + le(1, 2) + le(1, 2) + le(8000, 4) + le(16000, 4) + le(2, 2) + le(16, 2)
+        d += Array("data".utf8) + le(800, 4) + [UInt8](repeating: 0, count: 800)
+        try! Data(d).write(to: wav)
+        let copy = try? EnMetadata.write(EnAudioNames.edit(EnAudioNames.parse("07 - Probe", "{track} - {title}")!), to: wav, copy: true)
+        let back = copy.map { EnAudioNames.tags($0) } ?? [:]
+        check("EN Tags schreiben und lesen", back["title"] == "Probe" && back["track"] == "7")
+        try? fm.removeItem(at: td)
+    }
     check("EN neue Befehle", ["ToggleMeta", "ToggleUtility", "ToggleDualTree", "Swap", "Duplicate", "Search"].allSatisfy { EnCommand($0) != nil })
     try? en_efm.removeItem(at: en_ed)
     print(fails == 0 ? "ALLE OK" : "\(fails) FEHLER"); exit(fails == 0 ? 0 : 1)

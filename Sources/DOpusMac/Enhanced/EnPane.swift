@@ -393,6 +393,7 @@ final class EnPane: NSView, NSMenuDelegate, NSTableViewDataSource, NSTableViewDe
             add("Farbmarke entfernen", "Label COLOR=keine")
             m.addItem(.separator())
             if selection.contains(where: { EnImageJob.handles($0.url) }) { add("Bilder bearbeiten …", "Images") }
+        if selection.contains(where: { EnAudioNames.handles($0.url) || $0.isDir }) { add("Audio-Tags …", "AudioTags") }
         add("In den Datei-Stack legen", "AddToStack"); add("Terminal hier öffnen", "Terminal"); add("Zu Favoriten hinzufügen", "AddFavorite")
             let here = r >= 0 && r < items.count && items[r].isDir ? items[r].url : url
             if s.favorites.contains(where: { ($0 as NSString).expandingTildeInPath == here.path }) { add("Aus Favoriten entfernen", "RemoveFavorite") }
