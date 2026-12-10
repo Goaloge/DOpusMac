@@ -166,6 +166,24 @@ if let i = args.firstIndex(of: "--snapshot"), i + 1 < args.count {
     exit(0)
 }
 
+if let i = args.firstIndex(of: "--snapshot-enhanced"), i + 1 < args.count {
+    // Enhanced-Fenster ohne Anzeige rendern; DOPUS_EN_DIR hält die Einstellungen getrennt
+    _ = NSApplication.shared
+    var s = EnStore.load() ?? EnSettings()
+    if args.contains("--dark") { s.colors = EnSettings.themes[1].1 }
+    if args.contains("--amiga") { s.colors = EnSettings.themes[2].1 }
+    if let d = ProcessInfo.processInfo.environment["DOPUS_SNAP_DIR"] { s.tabs = [[d], [d + "/Projekte"]] }
+    let c = EnController(settings: s)
+    var view = c.window.contentView!
+    if args.contains("--customize") { c.run("Customize"); view = c.customize!.window.contentView! }
+    view.layoutSubtreeIfNeeded()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+    let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+    view.cacheDisplay(in: view.bounds, to: rep)
+    try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: args[i + 1]))
+    exit(0)
+}
+
 if args.contains("--selftest") {
     var fails = 0
     func check(_ n: String, _ ok: Bool) { print(ok ? "OK   " : "FAIL ", n); if !ok { fails += 1 } }
@@ -485,6 +503,33 @@ if args.contains("--selftest") {
     st.configPress(200, 69); key("x"); check("Name editierbar", st.config?.edName == "Allx")
     st.configClick("Weiter"); check("Name übernommen", DefaultBank.lmb[0] == "Allx" && st.config?.page == 4)
     DefaultBank.lmb[0] = "All"
+    // Enhanced: Befehle, Einstellungsdatei, Dateioperationen
+    let en_ec = EnCommand("copy TO=\"/a b/{date}\" ONLY=newer verify")
+    check("EN Befehl", en_ec?.name == "Copy" && en_ec?.args["TO"] == "/a b/{date}" && en_ec?.args["ONLY"] == "newer" && en_ec?.flags == ["VERIFY"])
+    check("EN Befehl ungültig", EnCommand("Format C:") == nil && EnCommand("Go PATH=\"x") == nil)
+    check("EN Standardknöpfe gültig", EnSettings.defaultButtons.allSatisfy { $0.icon == "-" || (EnCommand($0.command) != nil && NSImage(systemSymbolName: $0.icon, accessibilityDescription: nil) != nil) })
+    check("EN Run geschützt", EnCommand.expand("x {files}", files: ["a'b {dest}"], source: "/s", dest: "/d") == "x 'a'\\''b {dest}'")
+    let en_ed = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("dopus-en-\(getpid())"), en_efm = FileManager.default
+    let en_ea = en_ed.appendingPathComponent("a"), en_eb = en_ed.appendingPathComponent("b")
+    try! en_efm.createDirectory(at: en_ea.appendingPathComponent("sub"), withIntermediateDirectories: true); try! en_efm.createDirectory(at: en_eb, withIntermediateDirectories: true)
+    let en_ef = en_ea.appendingPathComponent("x.txt"); try! "neu".write(to: en_ef, atomically: true, encoding: .utf8)
+    var en_es = EnSettings(); en_es.buttons = [EnButton("A", "Reload", "star", "#112233")]; en_es.dual = false
+    try! EnStore.save(en_es, to: en_ed.appendingPathComponent("s.json"))
+    check("EN Einstellungen Rundlauf", EnStore.load(en_ed.appendingPathComponent("s.json")) == en_es)
+    try! "{\"dual\":false}".write(to: en_ed.appendingPathComponent("p.json"), atomically: true, encoding: .utf8)
+    check("EN Einstellungen teilweise", EnStore.load(en_ed.appendingPathComponent("p.json")).map { !$0.dual && $0.buttons == EnSettings.defaultButtons } == true)
+    let en_c1 = EnOps.transfer([en_ef], to: en_eb, move: false, verify: true, conflict: { _ in .cancel }, progress: { _, _ in })
+    check("EN Kopieren", en_c1.done.count == 1 && en_c1.errors.isEmpty)
+    let en_c2 = EnOps.transfer([en_ef], to: en_eb, move: false, conflict: { _ in .keepBoth }, progress: { _, _ in })
+    check("EN beide behalten", en_c2.done.first?.to.lastPathComponent == "x 2.txt")
+    let en_c3 = EnOps.transfer([en_ef], to: en_eb, move: false, conflict: { _ in .skip }, progress: { _, _ in })
+    let en_c4 = EnOps.transfer([en_ea], to: en_ea.appendingPathComponent("sub"), move: false, conflict: { _ in .replace }, progress: { _, _ in })
+    let en_c5 = EnOps.transfer([en_ef], to: en_ea, move: true, conflict: { _ in .replace }, progress: { _, _ in })
+    check("EN Schutz", en_c3.done.isEmpty && en_c4.done.isEmpty && en_c4.errors.count == 1 && en_c5.done.isEmpty && en_efm.fileExists(atPath: en_ef.path))
+    let en_m = EnOps.transfer([en_ef], to: en_ea.appendingPathComponent("sub"), move: true, conflict: { _ in .cancel }, progress: { _, _ in })
+    let en_u = EnOps.undo(en_m.done)
+    check("EN Verschieben und zurück", en_m.done.count == 1 && en_u.done.count == 1 && en_efm.fileExists(atPath: en_ef.path))
+    try? en_efm.removeItem(at: en_ed)
     print(fails == 0 ? "ALLE OK" : "\(fails) FEHLER"); exit(fails == 0 ? 0 : 1)
 }
 Pen.load(); Options.load(); DefaultBank.load(); Menus.load(); Sys.load(); Fmt.load(); FileTypes.load(); Hotkeys.load(); FileTypes.loadActions(); FileTypes.loadMatches()
@@ -499,6 +544,15 @@ menu.addItem(appItem)
 let appMenu = NSMenu()
 appMenu.addItem(withTitle: "Directory Opus beenden", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 appItem.submenu = appMenu
+// Bearbeiten-Menü, damit Kopieren/Einfügen in den Textfeldern geht
+let editItem = NSMenuItem(), editMenu = NSMenu(title: "Bearbeiten")
+editMenu.addItem(withTitle: "Ausschneiden", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+editMenu.addItem(withTitle: "Kopieren", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+editMenu.addItem(withTitle: "Einsetzen", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+editMenu.addItem(withTitle: "Alles auswählen", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+editItem.submenu = editMenu
+menu.addItem(editItem)
+menu.addItem(EnController.menuItem())
 app.mainMenu = menu
 
 app.run()

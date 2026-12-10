@@ -145,6 +145,7 @@ enum Cfg {
         let top = page == 0 ? ["Knöpfe", "Laufwerke", "Dateitypen", "Hotkeys", "Menüs", "Funktion", "Bildschirm", "System"]
                             : ["Pfeile", "Farben", "Schriftart", "Aussehen", "Palette", "Modus", "Rollbalken"]
         for (i, t) in top.enumerated() { out.append(Btn(label: t, id: t, x: bx, y: firstY + i * pitch, w: bw, h: bh)) }
+        if page == 0 { out.append(Btn(label: "Enhanced", id: "Enhanced", x: bx, y: firstY + top.count * pitch, w: bw, h: bh)) }
         let bottom = page == 0 ? ["Speichern", "Weiter", "Abbrechen"] : ["Weiter", "Abbrechen"]
         for (i, t) in bottom.enumerated() {
             out.append(Btn(label: t, id: t, x: bx, y: 195 - (bottom.count - 1 - i) * 14, w: bw, h: bh))
@@ -465,6 +466,7 @@ extension AppState {
                 c.page = 6; c.drvNames = drives.map { $0.label }; c.drvPaths = drives.map { $0.url.path }; c.drvSel = 0; config = c
             case "Speichern": Pen.save(); Options.save(); DefaultBank.save(); saveDrives(); Menus.save(); Sys.save(); Fmt.save(); FileTypes.save(); Hotkeys.save(); config = nil
             case "Weiter": config = nil
+            case "Enhanced": config = nil; DispatchQueue.main.async { EnController.show() }
             case "Abbrechen": Pen.set(c.backup); Options.flags = c.backupOpts; DefaultBank.restore(c.backupBank); config = nil
             default: Dialogs.info(id, "noch nicht umgesetzt")
             }

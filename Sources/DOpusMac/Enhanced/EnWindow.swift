@@ -1,0 +1,361 @@
+import AppKit
+import Quartz
+
+/// Baumknoten der Seitenleiste; Unterordner werden erst beim Aufklappen gelesen.
+final class EnNode {
+    let title: String
+    let url: URL?
+    private var kids: [EnNode]?
+    init(_ title: String, _ url: URL?, _ kids: [EnNode]? = nil) { self.title = title; self.url = url; self.kids = kids }
+    var children: [EnNode] {
+        if let k = kids { return k }
+        guard let u = url else { return [] }
+        let list = (try? FileManager.default.contentsOfDirectory(at: u, includingPropertiesForKeys: [.isDirectoryKey, .isPackageKey], options: [.skipsHiddenFiles])) ?? []
+        let k = list.filter { let v = try? $0.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey]); return v?.isDirectory == true && v?.isPackage != true }
+            .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+            .map { EnNode($0.lastPathComponent, $0) }
+        kids = k
+        return k
+    }
+}
+
+final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutlineViewDelegate, NSMenuItemValidation {
+    static var shared: EnController?
+    var settings: EnSettings
+    let window: NSWindow
+    private(set) var panes: [EnPane] = []
+    private(set) var source = 0
+    private let toolbar = NSStackView(), listers = NSSplitView(), body = NSSplitView()
+    private var toolbarHeight: NSLayoutConstraint?
+    private let tree = NSOutlineView(), treeScroll = NSScrollView()
+    private let side = NSStackView(), info = NSTextField(wrappingLabelWithString: ""), jobLabel = NSTextField(wrappingLabelWithString: ""), jobBar = NSProgressIndicator(), stop = NSButton()
+    private let preview = QLPreviewView(frame: NSRect(x: 0, y: 0, width: 240, height: 200), style: .normal)!
+    private var roots: [EnNode] = []
+    private var history: [[(from: URL, to: URL)]] = []
+    private var running = 0, cancel = false
+    var customize: EnCustomize?
+
+    /// Öffnet (oder holt nach vorn) das Enhanced-Fenster.
+    static func show() {
+        let c = shared ?? EnController()
+        shared = c
+        let first = !c.window.isVisible
+        c.window.makeKeyAndOrderFront(nil)
+        if first { c.layoutParts(); c.markSource() }      // Teilerpositionen erst mit sichtbarem Fenster gültig
+    }
+
+    init(settings: EnSettings? = nil) {
+        self.settings = settings ?? EnStore.load() ?? EnSettings()
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 780), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        super.init()
+        window.title = "DOpusMac Enhanced"; window.isReleasedWhenClosed = false; window.delegate = self
+        window.contentMinSize = NSSize(width: 800, height: 420)
+        panes = [EnPane(owner: self, side: 0), EnPane(owner: self, side: 1)]
+
+        toolbar.spacing = 4; toolbar.edgeInsets = NSEdgeInsets(top: 4, left: 8, bottom: 4, right: 8); toolbar.wantsLayer = true
+        toolbar.setClippingResistancePriority(.defaultLow, for: .horizontal)
+        toolbar.setClippingResistancePriority(.required, for: .vertical); toolbar.setHuggingPriority(.required, for: .vertical)
+
+        let col = NSTableColumn(identifier: .init("t")); tree.addTableColumn(col); tree.outlineTableColumn = col; tree.headerView = nil
+        tree.dataSource = self; tree.delegate = self; tree.target = self; tree.action = #selector(treeClicked)
+        treeScroll.documentView = tree; treeScroll.hasVerticalScroller = true
+        listers.dividerStyle = .thin; body.dividerStyle = .thin; body.isVertical = true
+        preview.heightAnchor.constraint(equalToConstant: 220).isActive = true
+        side.widthAnchor.constraint(greaterThanOrEqualToConstant: 230).isActive = true
+        treeScroll.widthAnchor.constraint(greaterThanOrEqualToConstant: 150).isActive = true
+        jobBar.isIndeterminate = false; stop.title = "Abbrechen"; stop.bezelStyle = .rounded; stop.target = self; stop.action = #selector(cancelJobs)
+        side.orientation = .vertical; side.alignment = .leading; side.edgeInsets = NSEdgeInsets(top: 8, left: 8, bottom: 8, right: 8); side.wantsLayer = true
+        for v in [preview, info, jobLabel, jobBar, stop, NSView()] as [NSView] { side.addArrangedSubview(v) }
+        for v in [preview, info, jobLabel, jobBar] as [NSView] { v.widthAnchor.constraint(equalTo: side.widthAnchor, constant: -16).isActive = true }
+        jobBar.isHidden = true; stop.isHidden = true
+
+        let v = NSStackView(views: [toolbar, body]); v.orientation = .vertical; v.spacing = 0; v.alignment = .leading
+        v.translatesAutoresizingMaskIntoConstraints = false
+        let content = NSView(); content.addSubview(v); window.contentView = content
+        NSLayoutConstraint.activate([v.topAnchor.constraint(equalTo: content.topAnchor), v.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            v.leadingAnchor.constraint(equalTo: content.leadingAnchor), v.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            toolbar.widthAnchor.constraint(equalTo: v.widthAnchor), body.widthAnchor.constraint(equalTo: v.widthAnchor)])
+        apply()
+        window.center()
+    }
+
+    // MARK: Aufbau aus den Einstellungen
+    func apply() {
+        buildToolbar(); buildTree()
+        side.layer?.backgroundColor = settings.color("panel").cgColor
+        toolbar.layer?.backgroundColor = settings.color("panel").cgColor
+        info.textColor = settings.color("panelText"); jobLabel.textColor = settings.color("panelText")
+        tree.backgroundColor = settings.color("panel"); treeScroll.backgroundColor = settings.color("panel")
+        window.appearance = NSAppearance(named: brightness(settings.color("panel")) < 0.5 ? .darkAqua : .aqua)
+        layoutParts()
+        panes.forEach { $0.apply(); $0.read() }
+        markSource()
+    }
+
+    private func brightness(_ c: NSColor) -> CGFloat { c.redComponent * 0.3 + c.greenComponent * 0.59 + c.blueComponent * 0.11 }
+
+    private func layoutParts() {
+        for s in [body, listers] { for v in s.arrangedSubviews { s.removeArrangedSubview(v); v.removeFromSuperview() } }
+        listers.isVertical = !settings.vertical
+        listers.addArrangedSubview(panes[0])
+        if settings.dual { listers.addArrangedSubview(panes[1]) } else { source = 0 }
+        if settings.showTree { body.addArrangedSubview(treeScroll) }
+        body.addArrangedSubview(listers)
+        if settings.showPreview { body.addArrangedSubview(side) }
+        window.contentView?.layoutSubtreeIfNeeded()
+        // Breiten setzen: Baum 200, Vorschau 260, Lister teilen sich den Rest gleich
+        let w = body.bounds.width, d = body.dividerThickness
+        if settings.showTree { body.setPosition(200, ofDividerAt: 0) }
+        if settings.showPreview { body.setPosition(w - 260 - d, ofDividerAt: settings.showTree ? 1 : 0) }
+        body.layoutSubtreeIfNeeded()
+        if settings.dual { listers.setPosition(((settings.vertical ? listers.bounds.height : listers.bounds.width) - listers.dividerThickness) / 2, ofDividerAt: 0) }
+    }
+
+    static func icon(_ b: EnButton, size: CGFloat) -> NSImage? {
+        let img: NSImage?
+        if b.icon.hasPrefix("/") || b.icon.hasPrefix("~") { img = NSImage(contentsOfFile: (b.icon as NSString).expandingTildeInPath)?.copy() as? NSImage }
+        else { img = NSImage(systemSymbolName: b.icon, accessibilityDescription: b.title)?.withSymbolConfiguration(.init(pointSize: size * 0.8, weight: .regular)) }
+        if let i = img, !i.isTemplate, i.size.width > 0, i.size.height > 0 {
+            let f = size / max(i.size.width, i.size.height); i.size = NSSize(width: i.size.width * f, height: i.size.height * f)
+        }
+        return img
+    }
+
+    private func buildToolbar() {
+        for v in toolbar.arrangedSubviews { v.removeFromSuperview() }
+        toolbar.isHidden = !settings.showToolbar
+        for (n, b) in settings.buttons.enumerated() {
+            if b.icon == "-" { let s = NSBox(); s.boxType = .separator; s.heightAnchor.constraint(equalToConstant: 28).isActive = true; s.widthAnchor.constraint(equalToConstant: 1).isActive = true; toolbar.addArrangedSubview(s); continue }
+            let btn = NSButton(title: b.title, target: self, action: #selector(toolClicked(_:)))
+            btn.tag = n; btn.isBordered = false; btn.toolTip = b.command; btn.wantsLayer = true; btn.layer?.cornerRadius = 6
+            let fg = b.color.isEmpty ? settings.color("panelText") : (brightness(NSColor(hex: b.color)) < 0.65 ? .white : .black)
+            if !b.color.isEmpty { btn.layer?.backgroundColor = NSColor(hex: b.color).cgColor }
+            btn.image = EnController.icon(b, size: CGFloat(settings.iconSize))
+            btn.imagePosition = btn.image == nil ? .noImage : (settings.showLabels ? .imageAbove : .imageOnly)
+            btn.contentTintColor = fg
+            btn.attributedTitle = NSAttributedString(string: b.title, attributes: [.foregroundColor: fg, .font: NSFont.systemFont(ofSize: 11)])
+            btn.widthAnchor.constraint(greaterThanOrEqualToConstant: settings.showLabels ? 64 : 34).isActive = true
+            btn.heightAnchor.constraint(equalToConstant: CGFloat(settings.iconSize) + (settings.showLabels ? 22 : 12)).isActive = true
+            toolbar.addArrangedSubview(btn)
+        }
+        toolbar.addArrangedSubview(NSView())
+        toolbarHeight?.isActive = false
+        toolbarHeight = toolbar.heightAnchor.constraint(equalToConstant: CGFloat(settings.iconSize) + (settings.showLabels ? 34 : 22))
+        toolbarHeight?.isActive = true
+    }
+
+    private func buildTree() {
+        let fav = settings.favorites.map { ($0 as NSString).expandingTildeInPath }.map { EnNode(FileManager.default.displayName(atPath: $0), URL(fileURLWithPath: $0), []) }
+        let vols = (FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: [.volumeNameKey], options: [.skipHiddenVolumes]) ?? [])
+            .map { EnNode((try? $0.resourceValues(forKeys: [.volumeNameKey]))?.volumeName ?? $0.lastPathComponent, $0) }
+        roots = [EnNode("Favoriten", nil, fav), EnNode("Ordner", nil, [EnNode("Benutzerordner", FileManager.default.homeDirectoryForCurrentUser)]), EnNode("Laufwerke", nil, vols)]
+        tree.reloadData()
+        roots.forEach { tree.expandItem($0) }
+    }
+
+    func outlineView(_ o: NSOutlineView, numberOfChildrenOfItem i: Any?) -> Int { (i as? EnNode)?.children.count ?? roots.count }
+    func outlineView(_ o: NSOutlineView, child n: Int, ofItem i: Any?) -> Any { (i as? EnNode)?.children[n] ?? roots[n] }
+    func outlineView(_ o: NSOutlineView, isItemExpandable i: Any) -> Bool { let n = i as! EnNode; return n.url == nil || !n.children.isEmpty }
+    func outlineView(_ o: NSOutlineView, viewFor c: NSTableColumn?, item: Any) -> NSView? {
+        let n = item as! EnNode
+        let l = NSTextField(labelWithString: n.url == nil ? n.title.uppercased() : "📁 " + n.title)
+        l.textColor = settings.color("panelText"); l.lineBreakMode = .byTruncatingTail
+        l.font = n.url == nil ? .boldSystemFont(ofSize: 11) : .systemFont(ofSize: settings.fontSize)
+        return l
+    }
+    @objc private func treeClicked() { if let n = tree.item(atRow: tree.clickedRow) as? EnNode, let u = n.url { panes[source].go(u) } }
+
+    // MARK: Lister
+    var dest: EnPane { settings.dual ? panes[1 - source] : panes[0] }
+    func activate(_ p: EnPane) { guard panes.count == 2 else { return }; source = p.side; markSource(); selectionChanged(p) }
+    private func markSource() { panes.forEach { $0.setSource($0.side == source) } }
+    func otherPane() { guard settings.dual else { return }; let p = panes[1 - source]; window.makeFirstResponder(settings.iconView[p.side] ? p.grid : p.table); activate(p) }
+    func paneMoved(_ p: EnPane) {
+        settings.tabs[p.side] = p.tabs.map { ($0.path as NSString).abbreviatingWithTildeInPath }
+        save()
+    }
+    func selectionChanged(_ p: EnPane) {
+        guard panes.count == 2, p.side == source, settings.showPreview else { return }
+        let sel = p.selection
+        preview.previewItem = sel.count == 1 && !sel[0].isDir ? sel[0].url as NSURL : nil
+        if sel.count == 1 {
+            let i = sel[0]
+            info.stringValue = "\(i.name)\n\(i.kind)\n\(i.isDir ? "" : ByteCountFormatter.string(fromByteCount: Int64(i.size), countStyle: .file) + "\n")\(EnPane.df.string(from: i.date))"
+        } else { info.stringValue = sel.isEmpty ? "" : "\(sel.count) Objekte" }
+    }
+    func save() { do { try EnStore.save(settings) } catch { message("Einstellungen nicht gespeichert: \(error.localizedDescription)") } }
+    func message(_ text: String) { jobLabel.stringValue = text; if !settings.showPreview && window.isVisible { alert(text) } }
+    private func alert(_ text: String) { let a = NSAlert(); a.messageText = text; a.runModal() }
+    private func ask(_ title: String, _ value: String) -> String? {
+        let a = NSAlert(); a.messageText = title
+        let f = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24)); f.stringValue = value; a.accessoryView = f
+        a.addButton(withTitle: "OK"); a.addButton(withTitle: "Abbrechen"); a.window.initialFirstResponder = f
+        return a.runModal() == .alertFirstButtonReturn ? f.stringValue : nil
+    }
+    private func validName(_ n: String?) -> String? {
+        guard let n = n?.trimmingCharacters(in: .whitespaces), !n.isEmpty else { return nil }
+        if n.contains("/") || n == "." || n == ".." { alert("Ungültiger Name: \(n)"); return nil }
+        return n
+    }
+    func refresh() { panes.forEach { $0.read() } }
+
+    // MARK: Befehle
+    @objc private func toolClicked(_ b: NSButton) { if b.tag < settings.buttons.count { run(settings.buttons[b.tag].command) } }
+    @objc private func cancelJobs() { cancel = true }
+
+    func run(_ text: String) {
+        guard let c = EnCommand(text) else { alert("Unbekannter Befehl: \(text)"); return }
+        let p = panes[source], sel = p.selection.map { $0.url }
+        func need() -> Bool { if sel.isEmpty { message("Nichts markiert") }; return !sel.isEmpty }
+        func toggle(_ k: WritableKeyPath<EnSettings, Bool>) { settings[keyPath: k].toggle(); save(); apply() }
+        switch c.name {
+        case "Back": p.goBack()
+        case "Forward": p.goForward()
+        case "Up": p.goUp()
+        case "Go": if let t = c.args["PATH"] ?? ask("Gehe zu Ordner", p.url.path) { p.go(URL(fileURLWithPath: (t as NSString).expandingTildeInPath)) }
+        case "Reload": refresh()
+        case "Copy", "Move":
+            guard need() else { return }
+            var to = dest.url
+            if var t = c.args["TO"] {
+                let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
+                t = (t.replacingOccurrences(of: "{date}", with: f.string(from: Date())) as NSString).expandingTildeInPath
+                guard t.hasPrefix("/") else { alert("TO braucht einen vollständigen Pfad"); return }
+                to = URL(fileURLWithPath: t)
+                // Nur unterhalb vorhandener Ordner anlegen: ein fehlendes Laufwerk wird nicht nachgebaut
+                if !FileManager.default.fileExists(atPath: to.path) {
+                    do { try FileManager.default.createDirectory(at: to, withIntermediateDirectories: false) } catch { alert("Ziel nicht vorhanden: \(t)"); return }
+                }
+            } else if !settings.dual { message("Kein Ziel: zweiten Lister einschalten oder TO= angeben"); return }
+            transfer(sel, to: to, move: c.name == "Move", onlyNewer: c.args["ONLY"] == "newer", verify: c.flags.contains("VERIFY"))
+        case "MakeDir":
+            guard let n = validName(c.args["NAME"] ?? ask("Name des neuen Ordners", "Neuer Ordner")) else { return }
+            do { try FileManager.default.createDirectory(at: p.url.appendingPathComponent(n), withIntermediateDirectories: false) } catch { alert(error.localizedDescription) }
+            refresh()
+        case "Rename":
+            guard need() else { return }
+            var done: [(from: URL, to: URL)] = []
+            for u in sel {
+                guard let n = validName(ask("Neuer Name für \(u.lastPathComponent)", u.lastPathComponent)) else { break }
+                let t = u.deletingLastPathComponent().appendingPathComponent(n)
+                if n == u.lastPathComponent { continue }
+                do { try FileManager.default.moveItem(at: u, to: t); done.append((u, t)) } catch { alert(error.localizedDescription) }
+            }
+            if !done.isEmpty { history.append(done) }
+            refresh()
+        case "Delete":
+            guard need() else { return }
+            let a = NSAlert(); a.messageText = sel.count == 1 ? "„\(sel[0].lastPathComponent)“ in den Papierkorb legen?" : "\(sel.count) Objekte in den Papierkorb legen?"
+            a.addButton(withTitle: "In den Papierkorb"); a.addButton(withTitle: "Abbrechen")
+            if a.runModal() == .alertFirstButtonReturn { finish(EnOps.trash(sel)) }
+        case "Undo":
+            guard running == 0, let last = history.popLast() else { message(running > 0 ? "Erst die laufende Aktion abwarten" : "Nichts rückgängig zu machen"); return }
+            let r = EnOps.undo(last); if !r.errors.isEmpty { alert(r.errors.joined(separator: "\n")) }
+            message("\(r.done.count) zurückgenommen"); refresh()
+        case "Zip":
+            guard need() else { return }
+            let out = EnOps.freeName(p.url.appendingPathComponent((sel.count == 1 ? sel[0].lastPathComponent : "Archiv") + ".zip"))
+            process("/usr/bin/zip", ["-r", "-q", "-y", out.path, "--"] + sel.map { $0.lastPathComponent }, in: p.url, label: "Packe \(out.lastPathComponent)")
+        case "Open": sel.forEach { NSWorkspace.shared.open($0) }
+        case "Reveal": if need() { NSWorkspace.shared.activateFileViewerSelecting(sel) }
+        case "CopyPath":
+            NSPasteboard.general.clearContents(); NSPasteboard.general.setString((sel.isEmpty ? [p.url] : sel).map { $0.path }.joined(separator: "\n"), forType: .string)
+        case "NewTab": p.newTab()
+        case "CloseTab": p.closeTab()
+        case "ToggleTree": toggle(\.showTree)
+        case "TogglePreview": toggle(\.showPreview)
+        case "ToggleDual": toggle(\.dual)
+        case "ToggleVertical": toggle(\.vertical)
+        case "ToggleHidden": toggle(\.showHidden)
+        case "ToggleView": settings.iconView[source].toggle(); save(); p.apply(); p.read()
+        case "Customize": if customize == nil { customize = EnCustomize(self) }; customize?.show()
+        case "Retro": (NSApp.delegate as? AppDelegate)?.window.makeKeyAndOrderFront(nil)
+        case "Run":
+            guard let cmd = c.args["CMD"] else { alert("Run braucht CMD=\"…\""); return }
+            if cmd.contains("{files}") && !need() { return }
+            process("/bin/sh", ["-c", EnCommand.expand(cmd, files: sel.map { $0.path }, source: p.url.path, dest: dest.url.path)], in: p.url, label: cmd)
+        default: break
+        }
+    }
+
+    private func process(_ exe: String, _ args: [String], in dir: URL, label: String) {
+        let pr = Process(); pr.executableURL = URL(fileURLWithPath: exe); pr.arguments = args; pr.currentDirectoryURL = dir
+        pr.terminationHandler = { [weak self] pr in DispatchQueue.main.async {
+            self?.message(pr.terminationStatus == 0 ? "Fertig: \(label)" : "Fehler \(pr.terminationStatus): \(label)"); self?.refresh() } }
+        do { try pr.run(); message("Läuft: \(label)") } catch { alert(error.localizedDescription) }
+    }
+
+    private func finish(_ r: EnResult) {
+        if !r.done.isEmpty { history.append(r.done) }
+        if !r.errors.isEmpty { alert(r.errors.prefix(10).joined(separator: "\n")) }
+        message("\(r.done.count) Objekte in den Papierkorb gelegt"); refresh()
+    }
+
+    /// Kopieren/Verschieben im Hintergrund mit Fortschritt; Rückfrage bei vorhandenem Ziel.
+    func transfer(_ files: [URL], to dir: URL, move: Bool, onlyNewer: Bool = false, verify: Bool = false) {
+        let verb = move ? "Verschiebe" : "Kopiere"
+        if running == 0 { cancel = false }
+        running += 1
+        EnOps.queue.async { [self] in
+            var forAll: EnConflict?
+            let r = EnOps.transfer(files, to: dir, move: move, onlyNewer: onlyNewer, verify: verify, conflict: { target in
+                if let f = forAll { return f }
+                return DispatchQueue.main.sync {
+                    let a = NSAlert(); a.messageText = "„\(target.lastPathComponent)“ ist im Ziel schon vorhanden"
+                    for t in ["Beide behalten", "Ersetzen", "Überspringen", "Abbrechen"] { a.addButton(withTitle: t) }
+                    a.showsSuppressionButton = true; a.suppressionButton?.title = "Für alle weiteren"
+                    let r: EnConflict
+                    switch a.runModal() { case .alertFirstButtonReturn: r = .keepBoth; case .alertSecondButtonReturn: r = .replace; case .alertThirdButtonReturn: r = .skip; default: r = .cancel }
+                    if a.suppressionButton?.state == .on { forAll = r }
+                    return r
+                }
+            }, progress: { i, name in
+                DispatchQueue.main.async {
+                    self.jobBar.isHidden = false; self.stop.isHidden = false; self.jobBar.maxValue = Double(files.count); self.jobBar.doubleValue = Double(i)
+                    self.jobLabel.stringValue = "\(verb) \(name) (\(i + 1) von \(files.count))"
+                }
+            }, cancelled: { self.cancel })
+            DispatchQueue.main.async {
+                self.running -= 1
+                if self.running == 0 { self.jobBar.isHidden = true; self.stop.isHidden = true }
+                // Kopien werden beim Rückgängig nicht gelöscht, nur Verschiebungen zurückgenommen
+                if move && !r.done.isEmpty { self.history.append(r.done) }
+                if !r.errors.isEmpty { self.alert(r.errors.prefix(10).joined(separator: "\n")) }
+                self.message("\(r.done.count) Objekte \(move ? "verschoben" : "kopiert")")
+                self.refresh()
+            }
+        }
+    }
+
+    // MARK: Menü
+    static let menuEntries: [(String, String, String, NSEvent.ModifierFlags)] = [
+        ("Kopieren", "Copy", "\u{F708}", []), ("Verschieben", "Move", "\u{F709}", []), ("Neuer Ordner", "MakeDir", "\u{F70A}", []),
+        ("Umbenennen", "Rename", "\u{F705}", []), ("In den Papierkorb", "Delete", "\u{8}", .command), ("Rückgängig (Dateien)", "Undo", "z", [.command, .option]),
+        ("Neuer Tab", "NewTab", "t", .command), ("Tab schließen", "CloseTab", "w", .command), ("Zurück", "Back", "[", .command), ("Vor", "Forward", "]", .command),
+        ("Eine Ebene höher", "Up", "\u{F700}", .command), ("Gehe zu …", "Go", "g", [.command, .shift]), ("Neu einlesen", "Reload", "r", .command),
+        ("Baum", "ToggleTree", "1", [.command, .option]), ("Vorschau", "TogglePreview", "p", [.command, .option]), ("Zwei Lister", "ToggleDual", "d", [.command, .option]),
+        ("Lister übereinander", "ToggleVertical", "v", [.command, .option]), ("Symbole/Details", "ToggleView", "i", [.command, .option]),
+        ("Versteckte Dateien", "ToggleHidden", ".", [.command, .shift]), ("Anpassen …", "Customize", ",", .command)]
+    @objc func menuCommand(_ m: NSMenuItem) { if let c = m.representedObject as? String { run(c) } }
+    func validateMenuItem(_ m: NSMenuItem) -> Bool { window.isKeyWindow }
+    static func menuItem() -> NSMenuItem {
+        let root = NSMenuItem(), m = NSMenu(title: "Enhanced")
+        let open = NSMenuItem(title: "Enhanced-Fenster öffnen", action: #selector(AppDelegate.openEnhanced), keyEquivalent: "e"); m.addItem(open)
+        m.addItem(.separator())
+        for (t, cmd, key, mods) in menuEntries {
+            let i = NSMenuItem(title: t, action: #selector(AppDelegate.enhancedCommand(_:)), keyEquivalent: key)
+            i.keyEquivalentModifierMask = mods; i.representedObject = cmd; m.addItem(i)
+        }
+        root.submenu = m
+        return root
+    }
+}
+
+extension AppDelegate: NSMenuItemValidation {
+    @objc func openEnhanced() { EnController.show() }
+    @objc func enhancedCommand(_ m: NSMenuItem) { EnController.shared?.menuCommand(m) }
+    func validateMenuItem(_ m: NSMenuItem) -> Bool {
+        // Befehle gelten nur im Enhanced-Fenster, damit sie dem Retro-Fenster keine Tasten wegnehmen
+        m.action == #selector(enhancedCommand(_:)) ? EnController.shared?.window.isKeyWindow == true : true
+    }
+}

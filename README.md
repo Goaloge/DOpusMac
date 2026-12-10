@@ -40,6 +40,10 @@ Directory Opus 4 war einer der beliebtesten Dateimanager für den Commodore Amig
 
 Der Stand ist ein **funktionsfähiger Prototyp (Version 0.1.0)**: Das Hauptfenster, die meisten Funktionen der Knopfbank, die Menüs *Project* und *Function* sowie große Teile der Konfiguration sind umgesetzt. Offenes siehe [Bekannte Lücken](#bekannte-lücken).
 
+## Enhanced-Modus (Entwurf, erste Etappe)
+
+Ein zweites, modernes Fenster neben dem Retro-Programm: Menü **Enhanced → Enhanced-Fenster öffnen** (Cmd+E) oder Knopf **Enhanced** in der Konfiguration. Zwei Lister mit Tabs, Ordnerbaum, Vorschau, Filter, Details oder Symbole, Drag-and-drop mit dem Finder, Kopieren/Verschieben im Hintergrund, Rückgängig für Verschieben und Umbenennen. Unter **Anpassen** lassen sich Knöpfe (Befehl, eigenes Icon, Farbe), Farbthemen, Ansicht und Favoriten ändern sowie die Einstellungen exportieren. Befehle: `Copy`, `Move`, `Go PATH=…`, `Run CMD="…"` u. a.
+
 ## Installieren und starten
 
 ### Fertige App herunterladen
