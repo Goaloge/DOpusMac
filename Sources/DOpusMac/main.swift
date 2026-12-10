@@ -960,6 +960,33 @@ if args.contains("--selftest") {
         check("EN Anordnung Grenzen", EnArrange(treeWidth: 9999, stackWidth: 1).checked.treeWidth == 500 && EnArrange(stackWidth: 1).checked.stackWidth == 240)
         check("EN gemeinsame Einstellungen neutral", s.shared == EnSettings().shared || s.shared.arrange == EnArrange())
     }
+    do {
+        let d = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("mod-" + UUID().uuidString)
+        try! FileManager.default.createDirectory(at: d.appendingPathComponent("unter ordner"), withIntermediateDirectories: true)
+        let f = d.appendingPathComponent("a.txt"); try! "x".write(to: f, atomically: true, encoding: .utf8)
+        var i = EnAttr.read(f); i.comment = "Notiz"; i.hidden = true; i.locked = true; i.mode = 0o600
+        try! EnAttr.write(i, f)
+        let got = EnAttr.read(f)
+        check("EN Attribute setzen", got.comment == "Notiz" && got.hidden && got.locked && got.mode & 0o777 == 0o600)
+        i.mode = 0o640; i.locked = false; try! EnAttr.write(i, f)
+        check("EN gesperrte Datei ändern", EnAttr.read(f).mode & 0o777 == 0o640 && !EnAttr.read(f).locked)
+        let link = d.appendingPathComponent("link"); try! FileManager.default.createSymbolicLink(at: link, withDestinationURL: f)
+        check("EN Verweis bleibt unberührt", (try? EnAttr.write(i, link)) == nil)
+        check("EN Git Anzeige", EnGit.describe("## main...origin/main\n M a.swift\n?? neu.txt\n") == "Zweig: main...origin/main\n2 Änderungen\n\ngeändert: a.swift\nunbekannt: neu.txt")
+        check("EN cd Ziel", EnShellModule.target("cd \"unter ordner\"", from: d)?.lastPathComponent == "unter ordner" && EnShellModule.target("cd nix", from: d) == nil)
+        let bin = d.appendingPathComponent("korb"), home = d.appendingPathComponent("heim")
+        for u in [bin, home] { try! FileManager.default.createDirectory(at: u, withIntermediateDirectories: true) }
+        let t = bin.appendingPathComponent("b.txt"); try! "y".write(to: t, atomically: true, encoding: .utf8)
+        try! "alt".write(to: home.appendingPathComponent("b.txt"), atomically: true, encoding: .utf8)
+        EnTrashBin.remember([(from: home.appendingPathComponent("b.txt"), to: t)])
+        let back = try? EnTrashBin.restore(t, fallback: d)
+        check("EN Zurücklegen überschreibt nicht", back != nil && back!.deletingLastPathComponent().lastPathComponent == "heim" && back!.lastPathComponent != "b.txt"
+              && (try? String(contentsOf: home.appendingPathComponent("b.txt"), encoding: .utf8)) == "alt")
+        var s = EnSettings(); s.arrange.modules = ["git"]
+        let enc = try! JSONEncoder().encode(EnArrange())
+        check("EN Anordnung ohne Module ladbar", (try? JSONDecoder().decode(EnArrange.self, from: enc))?.moduleList == [] && s.layout.arrange?.moduleList == ["git"])
+        try? FileManager.default.removeItem(at: d)
+    }
     check("EN neue Befehle", ["ToggleMeta", "ToggleUtility", "ToggleDualTree", "Swap", "Duplicate", "Search"].allSatisfy { EnCommand($0) != nil })
     try? en_efm.removeItem(at: en_ed)
     print(fails == 0 ? "ALLE OK" : "\(fails) FEHLER"); exit(fails == 0 ? 0 : 1)

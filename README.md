@@ -72,7 +72,7 @@ Die **Ordner-Überwachung** bearbeitet neu hinzukommende Dateien von selbst: ver
 
 **Administratorrechte** sind von Haus aus aus. Unter Anpassen → Ansicht nach einer Sicherheitsabfrage eingeschaltet, lassen sich Dateien als Administrator kopieren, verschieben oder in den Papierkorb legen; macOS fragt dabei das Passwort ab. Systemordner bleiben tabu.
 
-Unter **Fenster zusammensetzen** wählst du die Module (Ordnerbaum, Vorschau, Metadaten, Datei-Stack, Leisten), ihre Seite und Breite und speicherst das Ganze als Layout.
+Unter **Fenster zusammensetzen** wählst du die Module (Ordnerbaum, Vorschau, Metadaten, Datei-Stack, Leisten), ihre Seite und Breite und speicherst das Ganze als Layout. Dazu kommen fünf Zusatzmodule: **Attribute und Rechte**, **Git** (nur lesend), **Papierkorb**, **Programme** und eine einfache **Befehlszeile**.
 
 Umschaltbar sind Baum (gemeinsam oder je Lister), ein oder zwei Lister, übereinander, Vorschau (F7), Metadaten mit Tags (F9) und der untere Bereich mit Suche, Protokoll und Rückgängig-Liste. Neuer Ordner liegt auf Cmd+Shift+N.
 

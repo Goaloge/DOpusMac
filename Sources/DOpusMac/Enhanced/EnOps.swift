@@ -84,6 +84,7 @@ enum EnOps {
             do { try FileManager.default.trashItem(at: f, resultingItemURL: &t); if let u = t as URL? { r.done.append((f, u)) } }
             catch { r.errors.append("\(f.lastPathComponent): \(error.localizedDescription)") }
         }
+        EnTrashBin.remember(r.done)
         return r
     }
 

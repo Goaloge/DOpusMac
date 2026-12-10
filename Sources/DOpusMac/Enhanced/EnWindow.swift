@@ -65,6 +65,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
     let stack = EnStackView()
     private let middle = NSStackView()
     private var composer: EnComposeWindow?
+    let modules = EnModuleColumn()
     private let preview = QLPreviewView(frame: NSRect(x: 0, y: 0, width: 240, height: 200), style: .normal)!
     private let code = EnCodeView()
     private var roots: [EnNode] = []
@@ -251,10 +252,15 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         }
         let shared = settings.showTree && !own, right = settings.showPreview || settings.showMeta
         let a = settings.arrange
+        modules.removeFromSuperview(); modules.show(a.moduleList, self)
         var left: [(NSView, Double)] = [], rightSide: [(NSView, Double)] = []
         if shared && !a.treeRight { left.append((treeScrolls[0], a.treeWidth)) }
         if right { if a.sideLeft { left.insert((side, a.sideWidth), at: 0) } else { rightSide.append((side, a.sideWidth)) } }
         if shared && a.treeRight { rightSide.insert((treeScrolls[0], a.treeWidth), at: 0) }
+        if !a.moduleList.isEmpty {
+            let w = a.modWidth ?? 280
+            if a.modLeft == true { left.insert((modules, w), at: 0) } else { rightSide.append((modules, w)) }
+        }
         for (v, _) in left { body.addArrangedSubview(v) }
         body.addArrangedSubview(listers)
         for (v, _) in rightSide { body.addArrangedSubview(v) }
@@ -265,6 +271,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         var x = 0.0
         for (n, part) in widths.dropLast().enumerated() { x += part; body.setPosition(CGFloat(x), ofDividerAt: n); x += d }
         body.layoutSubtreeIfNeeded()
+        modules.divide()
         if settings.dual { listers.setPosition(((settings.vertical ? listers.bounds.height : listers.bounds.width) - listers.dividerThickness) / 2, ofDividerAt: 0) }
         listers.layoutSubtreeIfNeeded()
         pairs.forEach { $0.setPosition(150, ofDividerAt: 0) }
@@ -336,6 +343,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
     func paneMoved(_ p: EnPane) {
         settings.tabs[p.side] = p.tabs.map { (EnArchive.persistable($0).path as NSString).abbreviatingWithTildeInPath }
         save()
+        updateModules()
     }
     /// Auch nach dem Neueinlesen, sonst bleibt nach Umbenennen oder Löschen der alte Eintrag stehen. Die Meldung darunter bleibt.
     func updateMeta(_ p: EnPane) {
@@ -345,7 +353,13 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         metaText.stringValue = metaURL.map { EnMeta.rows($0).map { "\($0.0): \($0.1)" }.joined(separator: "\n") } ?? (sel.isEmpty ? "Nichts markiert" : "\(sel.count) Objekte")
         if tagField.currentEditor() == nil { tagField.isHidden = metaURL == nil; tagField.stringValue = metaURL.map { EnMeta.tags($0).joined(separator: ", ") } ?? "" }
     }
+    func updateModules() {
+        guard panes.count == 2, !settings.arrange.moduleList.isEmpty else { return }
+        let p = panes[source]
+        modules.update(folder: p.url, selection: p.selection.map { $0.url })
+    }
     func selectionChanged(_ p: EnPane) {
+        if panes.count == 2 && p.side == source { updateModules() }
         guard panes.count == 2, p.side == source, settings.showPreview || settings.showMeta else { return }
         let sel = p.selection
         updateMeta(p)
@@ -386,7 +400,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         if n.contains("/") || n == "." || n == ".." { alert("Ungültiger Name: \(n)"); return nil }
         return n
     }
-    func refresh() { panes.forEach { $0.read() }; EnStack.prune(); stack.update() }
+    func refresh() { panes.forEach { $0.read() }; EnStack.prune(); stack.update(); updateModules() }
     func refreshAll() { EnController.all.forEach { $0.refresh() }; if !EnController.all.contains(where: { $0 === self }) { refresh() } }
 
     // MARK: Befehle
@@ -433,6 +447,11 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
                     self?.message(error ?? "Als Administrator erledigt")
                 }
             } catch { message(error.localizedDescription) }
+        case "Module":
+            guard let id = c.args["NAME"]?.lowercased(), enModuleNames.contains(where: { $0.0 == id }) else { alert("Module braucht NAME=\"\(enModuleNames.map { $0.0 }.joined(separator: "|"))\""); return }
+            var list = settings.arrange.moduleList
+            if let i = list.firstIndex(of: id) { list.remove(at: i) } else { list.append(id) }
+            settings.arrange.modules = list; save(); apply()
         case "Compose": if composer == nil { composer = EnComposeWindow(self) }; composer?.show()
         case "Watch": openTool(EnWatchWindow(self))
         case "Shortcuts": openTool(EnShortcutWindow(self))

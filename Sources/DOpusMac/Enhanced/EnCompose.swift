@@ -5,11 +5,15 @@ struct EnArrange: Codable, Equatable {
     var treeRight = false, treeWidth = 200.0
     var sideLeft = false, sideWidth = 260.0          // Vorschau und Metadaten
     var stackLeft = false, stackWidth = 320.0
+    var modules: [String]? = nil, modLeft: Bool? = nil, modWidth: Double? = nil
+    var moduleList: [String] { modules ?? [] }
+    static let modRange = 220.0...600.0
     static let treeRange = 120.0...500.0, sideRange = 230.0...600.0, stackRange = 240.0...500.0
     var checked: EnArrange {
         func fit(_ v: Double, _ r: ClosedRange<Double>) -> Double { min(r.upperBound, max(r.lowerBound, v)) }
         var a = self
         a.treeWidth = fit(treeWidth, EnArrange.treeRange); a.sideWidth = fit(sideWidth, EnArrange.sideRange); a.stackWidth = fit(stackWidth, EnArrange.stackRange)
+        a.modWidth = modWidth.map { fit($0, EnArrange.modRange) }
         return a
     }
 }
@@ -21,6 +25,8 @@ final class EnComposeWindow: NSObject {
     private var checks: [(NSButton, WritableKeyPath<EnSettings, Bool>)] = []
     private var sides: [(NSPopUpButton, WritableKeyPath<EnArrange, Bool>)] = []
     private var widths: [(NSSlider, WritableKeyPath<EnArrange, Double>)] = []
+    private var mods: [(NSButton, String)] = []
+    private let modSide = NSPopUpButton(), modWidth = NSSlider(value: 280, minValue: EnArrange.modRange.lowerBound, maxValue: EnArrange.modRange.upperBound, target: nil, action: nil)
 
     init(_ c: EnController) {
         self.c = c
@@ -48,6 +54,11 @@ final class EnComposeWindow: NSObject {
             [check("Je Lister ein Baum", \.dualTree), none, none],
             [check("Werkzeugbereich unten", \.showUtility), none, none],
             [check("Werkzeugleiste oben", \.showToolbar), check("Umschalter-Leiste", \.showViewBar), none]])
+        mods = enModuleNames.map { id, title in (NSButton(checkboxWithTitle: title, target: self, action: #selector(changed)), id) }
+        modSide.addItems(withTitles: ["Links", "Rechts"]); modSide.target = self; modSide.action = #selector(changed)
+        modWidth.target = self; modWidth.action = #selector(changed); modWidth.isContinuous = false; modWidth.widthAnchor.constraint(equalToConstant: 180).isActive = true
+        grid.addRow(with: [head("Zusatzmodule"), modSide, modWidth])
+        for (b, _) in mods { grid.addRow(with: [b]) }
         grid.rowSpacing = 10; grid.columnSpacing = 16
         grid.row(at: 3).mergeCells(in: NSRange(location: 1, length: 2))
         let buttons = NSStackView(views: [NSButton(title: "Standardanordnung", target: self, action: #selector(reset)),
@@ -66,12 +77,17 @@ final class EnComposeWindow: NSObject {
         for (b, k) in checks { b.state = c.settings[keyPath: k] ? .on : .off }
         for (p, k) in sides { let flag = c.settings.arrange[keyPath: k]; p.selectItem(at: (k == \EnArrange.treeRight ? flag : !flag) ? 1 : 0) }
         for (s, k) in widths { s.doubleValue = c.settings.arrange[keyPath: k] }
+        let a = c.settings.arrange
+        for (b, id) in mods { b.state = a.moduleList.contains(id) ? .on : .off }
+        modSide.selectItem(at: a.modLeft == true ? 0 : 1); modWidth.doubleValue = a.modWidth ?? 280
     }
     @objc private func changed() {
         var s = c.settings
         for (b, k) in checks { s[keyPath: k] = b.state == .on }
         for (p, k) in sides { let right = p.indexOfSelectedItem == 1; s.arrange[keyPath: k] = k == \EnArrange.treeRight ? right : !right }
         for (sl, k) in widths { s.arrange[keyPath: k] = sl.doubleValue.rounded() }
+        s.arrange.modules = mods.filter { $0.0.state == .on }.map { $0.1 }
+        s.arrange.modLeft = modSide.indexOfSelectedItem == 0; s.arrange.modWidth = modWidth.doubleValue.rounded()
         c.settings = s; c.save(); c.apply(); sync()
     }
     @objc private func reset() {
