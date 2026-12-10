@@ -87,7 +87,7 @@ extension EnController {
 
     /// Befehle, die eigene Shell-Zeilen ausführen (für die Warnung beim Import).
     static func shellEntries(_ s: EnSettings) -> [String] {
-        let runs = (s.buttons + s.contextMenu + s.userMenu).filter { ["Run", "Script"].contains(EnCommand($0.command)?.name ?? "") }
+        let runs = (s.buttons + s.contextMenu + s.userMenu).filter { ["Run", "Script", "Shortcut"].contains(EnCommand($0.command)?.name ?? "") }
         return runs.map { "\($0.title): \($0.command)" } + s.scripts.keys.sorted().map { "Skript \($0): \(s.scripts[$0]!.prefix(200))" }
     }
 

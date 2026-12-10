@@ -54,7 +54,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
     }
     private func buildExtraMenu() {
         extraMenu.removeAllItems(); extraMenu.addItem(withTitle: "Extras")
-        for (title, cmd) in [("Mehrfach-Umbenennen …", "BatchRename"), ("Ordner synchronisieren …", "Sync"), ("Duplikate finden …", "Duplicates"), ("Server (SFTP/FTP) …", "Server"), ("Metadaten (EXIF) …", "Metadata"), ("Flache Ansicht", "Flat"), ("Miniaturen an/aus", "Thumbnails"), ("Miniaturen klein", "Thumbnails SIZE=64"), ("Miniaturen groß", "Thumbnails SIZE=160"), ("Ansicht für diesen Ordner merken", "RememberView"), ("Gemerkte Ansicht vergessen", "ForgetView")] {
+        for (title, cmd) in [("Mehrfach-Umbenennen …", "BatchRename"), ("Ordner synchronisieren …", "Sync"), ("Duplikate finden …", "Duplicates"), ("Server (SFTP/FTP) …", "Server"), ("Metadaten (EXIF) …", "Metadata"), ("Auswählen nach …", "SelectBy"), ("Speicherplatz …", "SizeBrowser"), ("Terminal hier öffnen", "Terminal"), ("Zu Favoriten hinzufügen", "AddFavorite"), ("Kurzbefehle …", "Shortcuts"), ("Flache Ansicht", "Flat"), ("Miniaturen an/aus", "Thumbnails"), ("Miniaturen klein", "Thumbnails SIZE=64"), ("Miniaturen groß", "Thumbnails SIZE=160"), ("Ansicht für diesen Ordner merken", "RememberView"), ("Gemerkte Ansicht vergessen", "ForgetView")] {
             let i = NSMenuItem(title: title, action: #selector(layoutPicked(_:)), keyEquivalent: ""); i.target = self; i.representedObject = cmd; extraMenu.menu!.addItem(i)
         }
     }
@@ -63,6 +63,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
     }
     private let side = NSStackView(), info = NSTextField(wrappingLabelWithString: ""), jobLabel = NSTextField(wrappingLabelWithString: ""), jobBar = NSProgressIndicator(), stop = NSButton()
     private let preview = QLPreviewView(frame: NSRect(x: 0, y: 0, width: 240, height: 200), style: .normal)!
+    private let code = EnCodeView()
     private var roots: [EnNode] = []
     private static var history: [[(from: URL, to: URL)]] = []      // gilt für alle Fenster
     private static var running = 0
@@ -149,11 +150,12 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         for v in [metaText, tagField] as [NSView] { metaBox.addArrangedSubview(v); v.widthAnchor.constraint(equalTo: metaBox.widthAnchor).isActive = true }
         listers.dividerStyle = .thin; body.dividerStyle = .thin; body.isVertical = true
         preview.heightAnchor.constraint(equalToConstant: 220).isActive = true
+        code.heightAnchor.constraint(equalToConstant: 220).isActive = true; code.isHidden = true
         side.widthAnchor.constraint(greaterThanOrEqualToConstant: 230).isActive = true
         jobBar.isIndeterminate = false; stop.title = "Abbrechen"; stop.bezelStyle = .rounded; stop.target = self; stop.action = #selector(cancelJobs)
         side.orientation = .vertical; side.alignment = .leading; side.edgeInsets = NSEdgeInsets(top: 8, left: 8, bottom: 8, right: 8); side.wantsLayer = true
-        for v in [preview, info, metaBox, jobLabel, jobBar, stop, NSView()] as [NSView] { side.addArrangedSubview(v) }
-        for v in [preview, info, metaBox, jobLabel, jobBar] as [NSView] { v.widthAnchor.constraint(equalTo: side.widthAnchor, constant: -16).isActive = true }
+        for v in [preview, code, info, metaBox, jobLabel, jobBar, stop, NSView()] as [NSView] { side.addArrangedSubview(v) }
+        for v in [preview, code, info, metaBox, jobLabel, jobBar] as [NSView] { v.widthAnchor.constraint(equalTo: side.widthAnchor, constant: -16).isActive = true }
         jobBar.isHidden = true; stop.isHidden = true
 
         let v = NSStackView(views: [toolbar, viewBar, body, utility]); v.orientation = .vertical; v.spacing = 0; v.alignment = .leading
@@ -174,7 +176,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         buildToolbar(); buildTree(); buildViewBar(); utility.apply()
         viewBar.isHidden = !settings.showViewBar; utility.isHidden = !settings.showUtility
         viewBar.layer?.backgroundColor = settings.color("panel").cgColor; metaText.textColor = settings.color("panelText")
-        preview.isHidden = !settings.showPreview; info.isHidden = settings.showMeta; metaBox.isHidden = !settings.showMeta
+        preview.isHidden = !settings.showPreview; if !settings.showPreview { code.isHidden = true }; info.isHidden = settings.showMeta; metaBox.isHidden = !settings.showMeta
         side.layer?.backgroundColor = settings.color("panel").cgColor
         toolbar.layer?.backgroundColor = settings.color("panel").cgColor
         info.textColor = settings.color("panelText"); jobLabel.textColor = settings.color("panelText")
@@ -328,7 +330,12 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         guard panes.count == 2, p.side == source, settings.showPreview || settings.showMeta else { return }
         let sel = p.selection
         updateMeta(p)
-        if settings.showPreview { preview.previewItem = sel.count == 1 && !sel[0].isDir ? sel[0].url as NSURL : nil }
+        if settings.showPreview {
+            let file = sel.count == 1 && !sel[0].isDir ? sel[0].url : nil
+            let asCode = file.map { EnCodeView.handles($0) && code.show($0) } ?? false
+            code.isHidden = !asCode; preview.isHidden = asCode
+            preview.previewItem = asCode ? nil : file.map { $0 as NSURL }
+        }
         if sel.count == 1 {
             let i = sel[0]
             info.stringValue = "\(i.name)\n\(i.kind)\n\(i.isDir ? "" : ByteCountFormatter.string(fromByteCount: Int64(i.size), countStyle: .file) + "\n")\(EnPane.df.string(from: i.date))"
@@ -383,6 +390,23 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         }
         switch c.name {
         case "Server": openTool(EnServerWindow(self))
+        case "SelectBy": openTool(EnSelectWindow(self, pane: p))
+        case "SizeBrowser": openTool(EnSizeWindow(self, root: p.url))
+        case "Shortcuts": openTool(EnShortcutWindow(self))
+        case "Shortcut":
+            guard let name = c.args["NAME"], !name.isEmpty, !name.hasPrefix("-") else { openTool(EnShortcutWindow(self)); return }
+            process("/usr/bin/shortcuts", ["run", name] + sel.flatMap { ["-i", $0.path] }, in: p.url, label: "Kurzbefehl \(name)")
+        case "Terminal":
+            if EnArchive.contains(p.url) { message("In einem Archiv gibt es keinen Ordner für das Terminal"); return }
+            guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal") else { return }
+            NSWorkspace.shared.open([p.url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+        case "AddFavorite", "RemoveFavorite":
+            let folder = sel.count == 1 && (try? sel[0].resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true ? sel[0] : p.url
+            if EnArchive.contains(folder) { message("Ordner in Archiven können keine Favoriten sein"); return }
+            let known = settings.favorites.contains { ($0 as NSString).expandingTildeInPath == folder.path }
+            if c.name == "RemoveFavorite" { settings.favorites.removeAll { ($0 as NSString).expandingTildeInPath == folder.path } }
+            else if !known { settings.favorites.append((folder.path as NSString).abbreviatingWithTildeInPath) }
+            save(); buildTree(); note((c.name == "RemoveFavorite" ? "Aus Favoriten entfernt: " : "Favorit: ") + folder.lastPathComponent)
         case "Metadata": if need() { openTool(EnMetaWindow(self, files: sel)) }
         case "Back": p.goBack()
         case "Forward": p.goForward()
@@ -628,7 +652,8 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         ("Versteckte Dateien", "ToggleHidden", ".", [.command, .shift]), ("Flache Ansicht", "Flat", "f", [.command, .shift]),
         ("Ansicht für diesen Ordner merken", "RememberView", "m", [.command, .shift]), ("Lister tauschen", "Swap", "s", [.command, .option]), ("Im anderen Lister zeigen", "Duplicate", "o", [.command, .option]),
         ("Mehrfach-Umbenennen …", "BatchRename", "r", [.command, .shift]), ("Ordner synchronisieren …", "Sync", "a", [.command, .shift]),
-        ("Duplikate finden …", "Duplicates", "d", [.command, .shift]), ("Server (SFTP/FTP) …", "Server", "k", .command), ("Metadaten (EXIF) …", "Metadata", "m", [.command, .control]), ("Neues Fenster", "NewWindow", "n", .command), ("Layout speichern …", "SaveLayout", "s", [.command, .shift]),
+        ("Duplikate finden …", "Duplicates", "d", [.command, .shift]), ("Server (SFTP/FTP) …", "Server", "k", .command), ("Metadaten (EXIF) …", "Metadata", "m", [.command, .control]), ("Auswählen nach …", "SelectBy", "a", [.command, .shift]),
+        ("Speicherplatz …", "SizeBrowser", "g", [.command, .control]), ("Terminal hier öffnen", "Terminal", "t", [.command, .control]), ("Kurzbefehle …", "Shortcuts", "k", [.command, .control]), ("Neues Fenster", "NewWindow", "n", .command), ("Layout speichern …", "SaveLayout", "s", [.command, .shift]),
         ("Aufträge anzeigen", "Queue", "j", .command), ("Pause / Fortsetzen", "PauseJobs", "p", [.command, .option]), ("Auftrag abbrechen", "CancelJob", ".", .command),
         ("Anpassen …", "Customize", ",", .command)]
     @objc func menuCommand(_ m: NSMenuItem) { if let c = m.representedObject as? String { run(c) } }

@@ -792,6 +792,31 @@ if args.contains("--selftest") {
         } catch { check("EN MOV: \(error.localizedDescription)", false) }
         try? fm.removeItem(at: td)
     }
+    do {
+        let now = Date(), old = now.addingTimeInterval(-10 * 86400)
+        var r = EnSelectRule(pattern: "*.jpg; urlaub")
+        check("EN Auswahl Muster", r.matches(name: "a.JPG", isDir: false, size: 1, date: now) && r.matches(name: "Urlaub 1.txt", isDir: false, size: 1, date: now) && !r.matches(name: "b.png", isDir: false, size: 1, date: now))
+        r = EnSelectRule(type: 3, minMB: 1, olderDays: 5)
+        check("EN Auswahl Kriterien", r.matches(name: "a.png", isDir: false, size: 2_000_000, date: old) && !r.matches(name: "a.png", isDir: false, size: 2_000_000, date: now)
+            && !r.matches(name: "a.png", isDir: false, size: 10, date: old) && !r.matches(name: "a.txt", isDir: false, size: 2_000_000, date: old) && !r.matches(name: "o.png", isDir: true, size: 0, date: old))
+        let td = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("dopus-size-\(getpid())"), fm = FileManager.default
+        try! fm.createDirectory(at: td.appendingPathComponent("gross/tief"), withIntermediateDirectories: true)
+        try! Data(count: 3_000_000).write(to: td.appendingPathComponent("gross/tief/g.bin"))
+        try! Data(count: 100_000).write(to: td.appendingPathComponent("klein.bin"))
+        try! fm.createSymbolicLink(at: td.appendingPathComponent("verweis"), withDestinationURL: td.appendingPathComponent("gross"))
+        let s = EnSizes.scan(td)
+        check("EN Speicherplatz", s.entries.first?.url.lastPathComponent == "gross" && s.entries[0].bytes >= 3_000_000 && s.entries.first { $0.url.lastPathComponent == "verweis" }?.bytes == 0
+            && s.files.first?.url.lastPathComponent == "g.bin")
+        try? fm.removeItem(at: td)
+        let code = "let a = \"// kein\" // ja 12\n"
+        let h = EnCodeView.highlight(code, ext: "swift").map { ((code as NSString).substring(with: $0.0), $0.1) }
+        check("EN Syntaxfarben", h.map { $0.0 } == ["let", "\"// kein\"", "// ja 12"] && h.map { $0.1 } == [4, 2, 1])
+        check("EN Syntax andere", !EnCodeView.highlight("# x\nif 'a':", ext: "py").isEmpty && !EnCodeView.highlight("<a href=\"b\">", ext: "html").isEmpty && !EnCodeView.handles(URL(fileURLWithPath: "a.txt")))
+        let c = EnCommand("Shortcut NAME=\"Bild verkleinern\"")
+        check("EN Kurzbefehl", c?.args["NAME"] == "Bild verkleinern")
+        var set = EnSettings(); set.buttons = [EnButton("x", "Shortcut NAME=x", "")]
+        check("EN Kurzbefehl in Importwarnung", EnController.shellEntries(set).count == 1)
+    }
     check("EN neue Befehle", ["ToggleMeta", "ToggleUtility", "ToggleDualTree", "Swap", "Duplicate", "Search"].allSatisfy { EnCommand($0) != nil })
     try? en_efm.removeItem(at: en_ed)
     print(fails == 0 ? "ALLE OK" : "\(fails) FEHLER"); exit(fails == 0 ? 0 : 1)

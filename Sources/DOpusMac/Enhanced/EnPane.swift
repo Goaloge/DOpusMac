@@ -122,6 +122,16 @@ final class EnPane: NSView, NSMenuDelegate, NSTableViewDataSource, NSTableViewDe
         grid.selectionIndexPaths = [IndexPath(item: i, section: 0)]; updateStatus(); owner?.selectionChanged(self)
     }
 
+    /// how: 0 ersetzen, 1 hinzufügen, 2 entfernen.
+    func mark(_ paths: Set<String>, how: Int) {
+        let hit = IndexSet(items.indices.filter { paths.contains(items[$0].url.path) })
+        var sel = how == 0 ? hit : selectedIndexes
+        if how == 1 { sel.formUnion(hit) } else if how == 2 { sel.subtract(hit) }
+        table.selectRowIndexes(sel, byExtendingSelection: false)
+        grid.selectionIndexPaths = Set(sel.map { IndexPath(item: $0, section: 0) })
+        updateStatus(); owner?.selectionChanged(self)
+    }
+
     /// Farben, Schrift, Spalten und Ansicht aus den Einstellungen übernehmen.
     func apply() {
         nav.isHidden = !s.showPathButtons; extra.isHidden = !s.showPathButtons
@@ -381,6 +391,10 @@ final class EnPane: NSView, NSMenuDelegate, NSTableViewDataSource, NSTableViewDe
             m.addItem(.separator())
             for l in EnLabel.all { add("Farbmarke \(l.name)", "Label COLOR=\(l.name)") }
             add("Farbmarke entfernen", "Label COLOR=keine")
+            m.addItem(.separator())
+            add("Terminal hier öffnen", "Terminal"); add("Zu Favoriten hinzufügen", "AddFavorite")
+            let here = r >= 0 && r < items.count && items[r].isDir ? items[r].url : url
+            if s.favorites.contains(where: { ($0 as NSString).expandingTildeInPath == here.path }) { add("Aus Favoriten entfernen", "RemoveFavorite") }
             if !s.contextMenu.isEmpty { m.addItem(.separator()) }
             for e in s.contextMenu { if e.icon == "-" { m.addItem(.separator()) } else { add(e.title, e.command) } }
             if !s.scripts.isEmpty { m.addItem(.separator()) }
