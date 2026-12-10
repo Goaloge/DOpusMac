@@ -59,11 +59,20 @@ final class EnPane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSCollec
         super.init(frame: NSRect(x: 0, y: 0, width: 500, height: 600))
         wantsLayer = true
         filter.placeholderString = "Filtern…"; filter.delegate = self
-        filter.widthAnchor.constraint(equalToConstant: 130).isActive = true
+        let fw = filter.widthAnchor.constraint(equalToConstant: 130); fw.priority = .defaultLow; fw.isActive = true
+        filter.widthAnchor.constraint(greaterThanOrEqualToConstant: 60).isActive = true
         crumbs.spacing = 2; crumbs.setClippingResistancePriority(.defaultLow, for: .horizontal)
         crumbs.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         badge.font = .boldSystemFont(ofSize: 10)
-        let path = NSStackView(views: [badge, crumbs, NSView(), filter]); path.edgeInsets = NSEdgeInsets(top: 2, left: 8, bottom: 2, right: 8)
+        for (sym, tip, cmd) in [("chevron.left", "Zurück", "Back"), ("chevron.right", "Vor", "Forward"), ("arrow.up", "Hoch", "Up"), ("arrow.clockwise", "Neu einlesen", "Reload")] {
+            nav.addArrangedSubview(small(sym, tip, cmd))
+        }
+        for (sym, tip, cmd) in [("plus.square.on.square", "Im anderen Lister zeigen", "Duplicate"), ("arrow.left.arrow.right", "Lister tauschen", "Swap"), ("xmark", "Tab schließen", "CloseTab")] {
+            extra.addArrangedSubview(small(sym, tip, cmd))
+        }
+        nav.spacing = 0; extra.spacing = 0
+        let path = NSStackView(views: [badge, nav, NSView(), filter, extra]); path.spacing = 4
+        let crumbRow = NSStackView(views: [crumbs, NSView()]); crumbRow.edgeInsets = NSEdgeInsets(top: 0, left: 8, bottom: 0, right: 8); path.edgeInsets = NSEdgeInsets(top: 2, left: 8, bottom: 2, right: 8)
         tabBar.spacing = 2; tabBar.edgeInsets = NSEdgeInsets(top: 4, left: 4, bottom: 0, right: 4)
         table.dataSource = self; table.delegate = self; table.allowsMultipleSelection = true; table.target = self; table.doubleAction = #selector(openClicked)
         table.registerForDraggedTypes([.fileURL]); table.setDraggingSourceOperationMask([.copy, .move], forLocal: false)
@@ -78,17 +87,33 @@ final class EnPane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSCollec
         scroll.hasVerticalScroller = true; scroll.hasHorizontalScroller = true; scroll.autohidesScrollers = true
         status.font = .systemFont(ofSize: 11); status.lineBreakMode = .byTruncatingTail
         let st = NSStackView(views: [status]); st.edgeInsets = NSEdgeInsets(top: 3, left: 8, bottom: 3, right: 8)
-        let v = NSStackView(views: [tabBar, path, scroll, st]); v.orientation = .vertical; v.spacing = 3; v.alignment = .leading
+        let v = NSStackView(views: [tabBar, path, crumbRow, scroll, st]); v.orientation = .vertical; v.spacing = 3; v.alignment = .leading
         v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v)
         NSLayoutConstraint.activate([v.topAnchor.constraint(equalTo: topAnchor, constant: 2), v.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2),
             v.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2), v.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2)]
-            + [tabBar, path, scroll, st].map { $0.widthAnchor.constraint(equalTo: v.widthAnchor) })
+            + [tabBar, path, crumbRow, scroll, st].map { $0.widthAnchor.constraint(equalTo: v.widthAnchor) })
         apply(); read()
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    private let nav = NSStackView(), extra = NSStackView()
+    private func small(_ symbol: String, _ tip: String, _ cmd: String) -> NSButton {
+        let b = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: tip)!, target: self, action: #selector(navClicked(_:)))
+        b.isBordered = false; b.toolTip = tip; b.setAccessibilityLabel(tip); b.identifier = .init(cmd)
+        b.widthAnchor.constraint(equalToConstant: 20).isActive = true
+        return b
+    }
+    @objc private func navClicked(_ b: NSButton) { owner?.activate(self); owner?.run(b.identifier!.rawValue) }
+    func select(_ u: URL) {
+        guard let i = items.firstIndex(where: { $0.url.lastPathComponent == u.lastPathComponent }) else { return }
+        table.selectRowIndexes([i], byExtendingSelection: false); table.scrollRowToVisible(i)
+        grid.selectionIndexPaths = [IndexPath(item: i, section: 0)]; updateStatus(); owner?.selectionChanged(self)
+    }
+
     /// Farben, Schrift, Spalten und Ansicht aus den Einstellungen übernehmen.
     func apply() {
+        nav.isHidden = !s.showPathButtons; extra.isHidden = !s.showPathButtons
+        for case let b as NSButton in nav.arrangedSubviews + extra.arrangedSubviews { b.contentTintColor = s.color("panelText") }
         let bg = s.color("bg"), marked = table.selectedRowIndexes
         layer?.backgroundColor = s.color("panel").cgColor
         for c in table.tableColumns { table.removeTableColumn(c) }

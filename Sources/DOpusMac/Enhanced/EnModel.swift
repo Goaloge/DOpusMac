@@ -25,6 +25,12 @@ struct EnSettings: Codable, Equatable {
     var iconView = [false, false] // je Lister: Symbole statt Details
     var columns = ["size", "date"]
     var showHidden = false
+    var showViewBar = true
+    var showPathButtons = true
+    var dualTree = false          // je Lister ein eigener Ordnerbaum
+    var showMeta = false
+    var showUtility = false
+    var utilityTab = 0
     var fontSize = 13.0
     var iconSize = 20.0
     var favorites = ["~", "~/Desktop", "~/Documents", "~/Downloads", "/Applications"]
@@ -55,6 +61,8 @@ struct EnSettings: Codable, Equatable {
         showToolbar = v(.showToolbar, s.showToolbar); showLabels = v(.showLabels, s.showLabels); dual = v(.dual, s.dual); vertical = v(.vertical, s.vertical)
         iconView = v(.iconView, s.iconView); columns = v(.columns, s.columns); showHidden = v(.showHidden, s.showHidden); fontSize = v(.fontSize, s.fontSize)
         iconSize = v(.iconSize, s.iconSize); favorites = v(.favorites, s.favorites); tabs = v(.tabs, s.tabs)
+        showViewBar = v(.showViewBar, s.showViewBar); showPathButtons = v(.showPathButtons, s.showPathButtons); dualTree = v(.dualTree, s.dualTree)
+        showMeta = v(.showMeta, s.showMeta); showUtility = v(.showUtility, s.showUtility); utilityTab = v(.utilityTab, s.utilityTab)
         if iconView.count != 2 { iconView = s.iconView }
         if tabs.count != 2 || tabs.contains(where: { $0.isEmpty }) { tabs = s.tabs }
         fontSize = min(24, max(9, fontSize)); iconSize = min(48, max(14, iconSize))
@@ -93,7 +101,7 @@ struct EnCommand: Equatable {
     var args: [String: String] = [:]
     var flags: Set<String> = []
     static let all = ["Back", "Forward", "Up", "Go", "Reload", "Copy", "Move", "MakeDir", "Rename", "Delete", "Undo", "Zip", "Open", "Reveal",
-        "CopyPath", "NewTab", "CloseTab", "ToggleTree", "TogglePreview", "ToggleDual", "ToggleVertical", "ToggleView", "ToggleHidden", "Customize", "Retro", "Run"]
+        "CopyPath", "NewTab", "CloseTab", "ToggleTree", "TogglePreview", "ToggleDual", "ToggleVertical", "ToggleView", "ToggleHidden", "ToggleDualTree", "ToggleMeta", "ToggleUtility", "Search", "Swap", "Duplicate", "Customize", "Retro", "Run"]
     init?(_ text: String) {
         var tokens: [String] = [], cur = "", quoted = false, has = false
         for ch in text {

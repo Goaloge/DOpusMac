@@ -173,6 +173,7 @@ if let i = args.firstIndex(of: "--snapshot-enhanced"), i + 1 < args.count {
     if args.contains("--dark") { s.colors = EnSettings.themes[1].1 }
     if args.contains("--amiga") { s.colors = EnSettings.themes[2].1 }
     if let d = ProcessInfo.processInfo.environment["DOPUS_SNAP_DIR"] { s.tabs = [[d], [d + "/Projekte"]] }
+    if args.contains("--panels") { s.dualTree = true; s.showMeta = true; s.showUtility = true; s.utilityTab = 1 }
     let c = EnController(settings: s)
     var view = c.window.contentView!
     if args.contains("--customize") { c.run("Customize"); view = c.customize!.window.contentView! }
@@ -529,6 +530,11 @@ if args.contains("--selftest") {
     let en_m = EnOps.transfer([en_ef], to: en_ea.appendingPathComponent("sub"), move: true, conflict: { _ in .cancel }, progress: { _, _ in })
     let en_u = EnOps.undo(en_m.done)
     check("EN Verschieben und zurück", en_m.done.count == 1 && en_u.done.count == 1 && en_efm.fileExists(atPath: en_ef.path))
+    check("EN Suche", EnMeta.search(en_ed, "*.txt", hidden: false).count >= 2 && EnMeta.search(en_ed, "SUB", hidden: false).count == 1 && EnMeta.search(en_ed, "", hidden: false).isEmpty)
+    check("EN Metadaten", EnMeta.rows(en_ef).contains { $0.0 == "Größe" })
+    try? EnMeta.setTags(["Rot"], en_ef)
+    check("EN Tags", EnMeta.tags(en_ef) == ["Rot"])
+    check("EN neue Befehle", ["ToggleMeta", "ToggleUtility", "ToggleDualTree", "Swap", "Duplicate", "Search"].allSatisfy { EnCommand($0) != nil })
     try? en_efm.removeItem(at: en_ed)
     print(fails == 0 ? "ALLE OK" : "\(fails) FEHLER"); exit(fails == 0 ? 0 : 1)
 }

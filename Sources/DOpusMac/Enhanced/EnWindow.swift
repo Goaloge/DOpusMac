@@ -27,7 +27,13 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
     private(set) var source = 0
     private let toolbar = NSStackView(), listers = NSSplitView(), body = NSSplitView()
     private var toolbarHeight: NSLayoutConstraint?
-    private let tree = NSOutlineView(), treeScroll = NSScrollView()
+    private let trees = [NSOutlineView(), NSOutlineView()], treeScrolls = [NSScrollView(), NSScrollView()]
+    private let viewBar = NSStackView(), metaBox = NSStackView(), metaText = NSTextField(wrappingLabelWithString: ""), tagField = NSTextField()
+    private var utility: EnUtility!
+    private var metaURL: URL?
+    var undoDescriptions: [String] {
+        history.reversed().map { h in "\(h.count) × \(h[0].from.lastPathComponent)  →  \(h[0].to.deletingLastPathComponent().path)" }
+    }
     private let side = NSStackView(), info = NSTextField(wrappingLabelWithString: ""), jobLabel = NSTextField(wrappingLabelWithString: ""), jobBar = NSProgressIndicator(), stop = NSButton()
     private let preview = QLPreviewView(frame: NSRect(x: 0, y: 0, width: 240, height: 200), style: .normal)!
     private var roots: [EnNode] = []
@@ -56,59 +62,108 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         toolbar.setClippingResistancePriority(.defaultLow, for: .horizontal)
         toolbar.setClippingResistancePriority(.required, for: .vertical); toolbar.setHuggingPriority(.required, for: .vertical)
 
-        let col = NSTableColumn(identifier: .init("t")); tree.addTableColumn(col); tree.outlineTableColumn = col; tree.headerView = nil
-        tree.dataSource = self; tree.delegate = self; tree.target = self; tree.action = #selector(treeClicked)
-        treeScroll.documentView = tree; treeScroll.hasVerticalScroller = true
+        for (tree, scroll) in zip(trees, treeScrolls) {
+            let col = NSTableColumn(identifier: .init("t")); tree.addTableColumn(col); tree.outlineTableColumn = col; tree.headerView = nil
+            tree.dataSource = self; tree.delegate = self; tree.target = self; tree.action = #selector(treeClicked(_:))
+            scroll.documentView = tree; scroll.hasVerticalScroller = true
+            scroll.widthAnchor.constraint(greaterThanOrEqualToConstant: 130).isActive = true
+        }
+        utility = EnUtility(self)
+        utility.heightAnchor.constraint(equalToConstant: 190).isActive = true
+        viewBar.spacing = 4; viewBar.edgeInsets = NSEdgeInsets(top: 0, left: 8, bottom: 4, right: 8); viewBar.wantsLayer = true
+        viewBar.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        tagField.placeholderString = "Tags, durch Komma getrennt (Return speichert)"; tagField.target = self; tagField.action = #selector(saveTags)
+        metaBox.orientation = .vertical; metaBox.alignment = .leading
+        for v in [metaText, tagField] as [NSView] { metaBox.addArrangedSubview(v); v.widthAnchor.constraint(equalTo: metaBox.widthAnchor).isActive = true }
         listers.dividerStyle = .thin; body.dividerStyle = .thin; body.isVertical = true
         preview.heightAnchor.constraint(equalToConstant: 220).isActive = true
         side.widthAnchor.constraint(greaterThanOrEqualToConstant: 230).isActive = true
-        treeScroll.widthAnchor.constraint(greaterThanOrEqualToConstant: 150).isActive = true
         jobBar.isIndeterminate = false; stop.title = "Abbrechen"; stop.bezelStyle = .rounded; stop.target = self; stop.action = #selector(cancelJobs)
         side.orientation = .vertical; side.alignment = .leading; side.edgeInsets = NSEdgeInsets(top: 8, left: 8, bottom: 8, right: 8); side.wantsLayer = true
-        for v in [preview, info, jobLabel, jobBar, stop, NSView()] as [NSView] { side.addArrangedSubview(v) }
-        for v in [preview, info, jobLabel, jobBar] as [NSView] { v.widthAnchor.constraint(equalTo: side.widthAnchor, constant: -16).isActive = true }
+        for v in [preview, info, metaBox, jobLabel, jobBar, stop, NSView()] as [NSView] { side.addArrangedSubview(v) }
+        for v in [preview, info, metaBox, jobLabel, jobBar] as [NSView] { v.widthAnchor.constraint(equalTo: side.widthAnchor, constant: -16).isActive = true }
         jobBar.isHidden = true; stop.isHidden = true
 
-        let v = NSStackView(views: [toolbar, body]); v.orientation = .vertical; v.spacing = 0; v.alignment = .leading
+        let v = NSStackView(views: [toolbar, viewBar, body, utility]); v.orientation = .vertical; v.spacing = 0; v.alignment = .leading
+        v.distribution = .fill      // der Mittelteil nimmt allen Platz, Leisten und Werkzeugbereich behalten ihre Höhe
+        body.setContentHuggingPriority(.init(1), for: .vertical); body.setContentCompressionResistancePriority(.init(1), for: .vertical)
         v.translatesAutoresizingMaskIntoConstraints = false
         let content = NSView(); content.addSubview(v); window.contentView = content
         NSLayoutConstraint.activate([v.topAnchor.constraint(equalTo: content.topAnchor), v.bottomAnchor.constraint(equalTo: content.bottomAnchor),
             v.leadingAnchor.constraint(equalTo: content.leadingAnchor), v.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            toolbar.widthAnchor.constraint(equalTo: v.widthAnchor), body.widthAnchor.constraint(equalTo: v.widthAnchor)])
+            toolbar.widthAnchor.constraint(equalTo: v.widthAnchor), body.widthAnchor.constraint(equalTo: v.widthAnchor),
+            viewBar.widthAnchor.constraint(equalTo: v.widthAnchor), utility.widthAnchor.constraint(equalTo: v.widthAnchor)])
         apply()
         window.center()
     }
 
     // MARK: Aufbau aus den Einstellungen
     func apply() {
-        buildToolbar(); buildTree()
+        buildToolbar(); buildTree(); buildViewBar(); utility.apply()
+        viewBar.isHidden = !settings.showViewBar; utility.isHidden = !settings.showUtility
+        viewBar.layer?.backgroundColor = settings.color("panel").cgColor; metaText.textColor = settings.color("panelText")
+        preview.isHidden = !settings.showPreview; info.isHidden = settings.showMeta; metaBox.isHidden = !settings.showMeta
         side.layer?.backgroundColor = settings.color("panel").cgColor
         toolbar.layer?.backgroundColor = settings.color("panel").cgColor
         info.textColor = settings.color("panelText"); jobLabel.textColor = settings.color("panelText")
-        tree.backgroundColor = settings.color("panel"); treeScroll.backgroundColor = settings.color("panel")
+        for (t, s) in zip(trees, treeScrolls) { t.backgroundColor = settings.color("panel"); s.backgroundColor = settings.color("panel") }
         window.appearance = NSAppearance(named: brightness(settings.color("panel")) < 0.5 ? .darkAqua : .aqua)
         layoutParts()
         panes.forEach { $0.apply(); $0.read() }
         markSource()
+        selectionChanged(panes[source])
+    }
+
+    private static let viewToggles: [(String, String, WritableKeyPath<EnSettings, Bool>, String)] = [
+        ("sidebar.left", "Baum", \.showTree, "ToggleTree"), ("list.bullet.indent", "Zwei Bäume", \.dualTree, "ToggleDualTree"),
+        ("rectangle.split.2x1", "Zwei Lister", \.dual, "ToggleDual"), ("rectangle.split.1x2", "Übereinander", \.vertical, "ToggleVertical"),
+        ("eye", "Vorschau", \.showPreview, "TogglePreview"), ("info.circle", "Metadaten", \.showMeta, "ToggleMeta"),
+        ("rectangle.bottomthird.inset.filled", "Werkzeuge", \.showUtility, "ToggleUtility")]
+    private func buildViewBar() {
+        for v in viewBar.arrangedSubviews { v.removeFromSuperview() }
+        for (symbol, title, key, cmd) in EnController.viewToggles {
+            let b = NSButton(title: title, target: self, action: #selector(viewToggled(_:)))
+            b.identifier = .init(cmd); b.bezelStyle = .recessed; b.setButtonType(.pushOnPushOff); b.state = settings[keyPath: key] ? .on : .off
+            b.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title); b.imagePosition = .imageLeading
+            viewBar.addArrangedSubview(b)
+        }
+        viewBar.addArrangedSubview(NSView())
+    }
+    @objc private func viewToggled(_ b: NSButton) { run(b.identifier!.rawValue) }
+    @objc private func saveTags() {
+        guard let u = metaURL else { return }
+        let t = tagField.stringValue.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        do { try EnMeta.setTags(t, u); message("Tags gespeichert: \(u.lastPathComponent)") } catch { alert(error.localizedDescription) }
     }
 
     private func brightness(_ c: NSColor) -> CGFloat { c.redComponent * 0.3 + c.greenComponent * 0.59 + c.blueComponent * 0.11 }
 
-    private func layoutParts() {
+    func layoutParts() {
         for s in [body, listers] { for v in s.arrangedSubviews { s.removeArrangedSubview(v); v.removeFromSuperview() } }
+        for p in panes { p.removeFromSuperview() }
+        for s in treeScrolls { s.removeFromSuperview() }
+        if !settings.dual { source = 0 }
+        let own = settings.showTree && settings.dualTree && settings.dual      // je Lister ein Baum
+        var pairs: [NSSplitView] = []
         listers.isVertical = !settings.vertical
-        listers.addArrangedSubview(panes[0])
-        if settings.dual { listers.addArrangedSubview(panes[1]) } else { source = 0 }
-        if settings.showTree { body.addArrangedSubview(treeScroll) }
+        for i in 0..<(settings.dual ? 2 : 1) {
+            if own {
+                let s = NSSplitView(); s.isVertical = true; s.dividerStyle = .thin
+                s.addArrangedSubview(treeScrolls[i]); s.addArrangedSubview(panes[i]); listers.addArrangedSubview(s); pairs.append(s)
+            } else { listers.addArrangedSubview(panes[i]) }
+        }
+        let shared = settings.showTree && !own, right = settings.showPreview || settings.showMeta
+        if shared { body.addArrangedSubview(treeScrolls[0]) }
         body.addArrangedSubview(listers)
-        if settings.showPreview { body.addArrangedSubview(side) }
+        if right { body.addArrangedSubview(side) }
         window.contentView?.layoutSubtreeIfNeeded()
-        // Breiten setzen: Baum 200, Vorschau 260, Lister teilen sich den Rest gleich
         let w = body.bounds.width, d = body.dividerThickness
-        if settings.showTree { body.setPosition(200, ofDividerAt: 0) }
-        if settings.showPreview { body.setPosition(w - 260 - d, ofDividerAt: settings.showTree ? 1 : 0) }
+        if shared { body.setPosition(200, ofDividerAt: 0) }
+        if right { body.setPosition(w - 260 - d, ofDividerAt: shared ? 1 : 0) }
         body.layoutSubtreeIfNeeded()
         if settings.dual { listers.setPosition(((settings.vertical ? listers.bounds.height : listers.bounds.width) - listers.dividerThickness) / 2, ofDividerAt: 0) }
+        listers.layoutSubtreeIfNeeded()
+        pairs.forEach { $0.setPosition(150, ofDividerAt: 0) }
     }
 
     static func icon(_ b: EnButton, size: CGFloat) -> NSImage? {
@@ -149,8 +204,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         let vols = (FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: [.volumeNameKey], options: [.skipHiddenVolumes]) ?? [])
             .map { EnNode((try? $0.resourceValues(forKeys: [.volumeNameKey]))?.volumeName ?? $0.lastPathComponent, $0) }
         roots = [EnNode("Favoriten", nil, fav), EnNode("Ordner", nil, [EnNode("Benutzerordner", FileManager.default.homeDirectoryForCurrentUser)]), EnNode("Laufwerke", nil, vols)]
-        tree.reloadData()
-        roots.forEach { tree.expandItem($0) }
+        for t in trees { t.reloadData(); roots.forEach { t.expandItem($0) } }
     }
 
     func outlineView(_ o: NSOutlineView, numberOfChildrenOfItem i: Any?) -> Int { (i as? EnNode)?.children.count ?? roots.count }
@@ -163,7 +217,12 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         l.font = n.url == nil ? .boldSystemFont(ofSize: 11) : .systemFont(ofSize: settings.fontSize)
         return l
     }
-    @objc private func treeClicked() { if let n = tree.item(atRow: tree.clickedRow) as? EnNode, let u = n.url { panes[source].go(u) } }
+    @objc private func treeClicked(_ t: NSOutlineView) {
+        guard let n = t.item(atRow: t.clickedRow) as? EnNode, let u = n.url else { return }
+        // Bei zwei Bäumen gehört jeder Baum zu seinem Lister
+        if settings.dualTree && settings.dual { activate(panes[t === trees[1] ? 1 : 0]) }
+        panes[source].go(u)
+    }
 
     // MARK: Lister
     var dest: EnPane { settings.dual ? panes[1 - source] : panes[0] }
@@ -175,16 +234,25 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         save()
     }
     func selectionChanged(_ p: EnPane) {
-        guard panes.count == 2, p.side == source, settings.showPreview else { return }
+        guard panes.count == 2, p.side == source, settings.showPreview || settings.showMeta else { return }
         let sel = p.selection
-        preview.previewItem = sel.count == 1 && !sel[0].isDir ? sel[0].url as NSURL : nil
+        if settings.showMeta {
+            metaURL = sel.count == 1 ? sel[0].url : nil
+            metaText.stringValue = metaURL.map { EnMeta.rows($0).map { "\($0.0): \($0.1)" }.joined(separator: "\n") } ?? (sel.isEmpty ? "Nichts markiert" : "\(sel.count) Objekte")
+            tagField.isHidden = metaURL == nil; tagField.stringValue = metaURL.map { EnMeta.tags($0).joined(separator: ", ") } ?? ""
+        }
+        if settings.showPreview { preview.previewItem = sel.count == 1 && !sel[0].isDir ? sel[0].url as NSURL : nil }
         if sel.count == 1 {
             let i = sel[0]
             info.stringValue = "\(i.name)\n\(i.kind)\n\(i.isDir ? "" : ByteCountFormatter.string(fromByteCount: Int64(i.size), countStyle: .file) + "\n")\(EnPane.df.string(from: i.date))"
         } else { info.stringValue = sel.isEmpty ? "" : "\(sel.count) Objekte" }
     }
     func save() { do { try EnStore.save(settings) } catch { message("Einstellungen nicht gespeichert: \(error.localizedDescription)") } }
-    func message(_ text: String) { jobLabel.stringValue = text; if !settings.showPreview && window.isVisible { alert(text) } }
+    /// Meldungen landen im Protokoll; ohne sichtbaren Bereich dafür als Fenster.
+    func message(_ text: String) {
+        jobLabel.stringValue = text; utility?.add(text)
+        if !settings.showPreview && !settings.showMeta && !settings.showUtility && window.isVisible { alert(text) }
+    }
     private func alert(_ text: String) { let a = NSAlert(); a.messageText = text; a.runModal() }
     private func ask(_ title: String, _ value: String) -> String? {
         let a = NSAlert(); a.messageText = title
@@ -268,6 +336,19 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         case "ToggleVertical": toggle(\.vertical)
         case "ToggleHidden": toggle(\.showHidden)
         case "ToggleView": settings.iconView[source].toggle(); save(); p.apply(); p.read()
+        case "ToggleDualTree": if !settings.showTree { settings.showTree = true; settings.dualTree = false }; toggle(\.dualTree)
+        case "ToggleMeta": toggle(\.showMeta)
+        case "ToggleUtility": toggle(\.showUtility)
+        case "Search":
+            if !settings.showUtility { toggle(\.showUtility) }
+            utility.focusSearch()
+        case "Duplicate":
+            if !settings.dual { toggle(\.dual) }
+            panes[1 - source].go(panes[source].url)
+        case "Swap":
+            guard settings.dual else { return }
+            let a = panes[0].url, b = panes[1].url
+            panes[0].go(b); panes[1].go(a)
         case "Customize": if customize == nil { customize = EnCustomize(self) }; customize?.show()
         case "Retro": (NSApp.delegate as? AppDelegate)?.window.makeKeyAndOrderFront(nil)
         case "Run":
@@ -329,13 +410,15 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
 
     // MARK: Menü
     static let menuEntries: [(String, String, String, NSEvent.ModifierFlags)] = [
-        ("Kopieren", "Copy", "\u{F708}", []), ("Verschieben", "Move", "\u{F709}", []), ("Neuer Ordner", "MakeDir", "\u{F70A}", []),
+        ("Kopieren", "Copy", "\u{F708}", []), ("Verschieben", "Move", "\u{F709}", []), ("Neuer Ordner", "MakeDir", "n", [.command, .shift]),
         ("Umbenennen", "Rename", "\u{F705}", []), ("In den Papierkorb", "Delete", "\u{8}", .command), ("Rückgängig (Dateien)", "Undo", "z", [.command, .option]),
         ("Neuer Tab", "NewTab", "t", .command), ("Tab schließen", "CloseTab", "w", .command), ("Zurück", "Back", "[", .command), ("Vor", "Forward", "]", .command),
         ("Eine Ebene höher", "Up", "\u{F700}", .command), ("Gehe zu …", "Go", "g", [.command, .shift]), ("Neu einlesen", "Reload", "r", .command),
-        ("Baum", "ToggleTree", "1", [.command, .option]), ("Vorschau", "TogglePreview", "p", [.command, .option]), ("Zwei Lister", "ToggleDual", "d", [.command, .option]),
+        ("Baum", "ToggleTree", "1", [.command, .option]), ("Zwei Bäume", "ToggleDualTree", "2", [.command, .option]), ("Vorschau", "TogglePreview", "\u{F70A}", []),
+        ("Metadaten", "ToggleMeta", "\u{F70C}", []), ("Werkzeugbereich", "ToggleUtility", "u", [.command, .option]), ("Suchen …", "Search", "f", .command), ("Zwei Lister", "ToggleDual", "d", [.command, .option]),
         ("Lister übereinander", "ToggleVertical", "v", [.command, .option]), ("Symbole/Details", "ToggleView", "i", [.command, .option]),
-        ("Versteckte Dateien", "ToggleHidden", ".", [.command, .shift]), ("Anpassen …", "Customize", ",", .command)]
+        ("Versteckte Dateien", "ToggleHidden", ".", [.command, .shift]), ("Lister tauschen", "Swap", "s", [.command, .option]), ("Im anderen Lister zeigen", "Duplicate", "o", [.command, .option]),
+        ("Anpassen …", "Customize", ",", .command)]
     @objc func menuCommand(_ m: NSMenuItem) { if let c = m.representedObject as? String { run(c) } }
     func validateMenuItem(_ m: NSMenuItem) -> Bool { window.isKeyWindow }
     static func menuItem() -> NSMenuItem {
