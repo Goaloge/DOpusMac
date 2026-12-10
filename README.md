@@ -54,7 +54,7 @@ Unter „Anpassen“ lassen sich neben den Knöpfen auch das Rechtsklick-Menü, 
 
 Archive (zip, tar, gz, bz2, xz, 7z) öffnen sich per Doppelklick wie ein Ordner; darin wird nur gelesen. „Extras → Server“ (Cmd+K) verbindet mit SFTP (Anmeldung mit SSH-Schlüssel) oder FTP/FTPS: blättern, herunterladen, hochladen, umbenennen, löschen. Passwörter werden nicht gespeichert.
 
-„Extras → Metadaten (EXIF)“ (Ctrl+Cmd+M) zeigt alle Angaben der markierten Dateien (EXIF, IPTC, GPS, PDF, Musik und Video), macht daraus Finder-Tags, schreibt Titel, Autor, Stichwörter, Copyright und Aufnahmedatum in JPEG, PNG, TIFF, PSD und PDF und entfernt Aufnahmeort oder alle Metadaten. Bilddaten werden dabei nicht neu komprimiert, ersetzte Originale landen im Papierkorb.
+„Extras → Metadaten (EXIF)“ (Ctrl+Cmd+M) zeigt alle Angaben der markierten Dateien (EXIF, IPTC, GPS, PDF, Musik und Video) – geschrieben auch in MP3, FLAC, WAV, AIFF, M4A, MP4 und MOV, macht daraus Finder-Tags, schreibt Titel, Autor, Stichwörter, Copyright und Aufnahmedatum in JPEG, PNG, TIFF, PSD und PDF und entfernt Aufnahmeort oder alle Metadaten. Bilddaten werden dabei nicht neu komprimiert, ersetzte Originale landen im Papierkorb.
 
 Umschaltbar sind Baum (gemeinsam oder je Lister), ein oder zwei Lister, übereinander, Vorschau (F7), Metadaten mit Tags (F9) und der untere Bereich mit Suche, Protokoll und Rückgängig-Liste. Neuer Ordner liegt auf Cmd+Shift+N.
 

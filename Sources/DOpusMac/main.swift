@@ -1,3 +1,4 @@
+import AVFoundation
 import PDFKit
 import ImageIO
 import AppKit
@@ -736,6 +737,59 @@ if args.contains("--selftest") {
         } catch { check("EN Metadaten: \(error.localizedDescription)", false) }
         check("EN falsches Datum", (try? EnMetadata.write(EnMetaEdit(date: "gestern"), to: img, copy: true)) == nil)
         check("EN CSV ohne Formeln", EnMetadata.csv([(img, [EnField(group: "g", key: "k", value: "=1+1")])]).contains("\"'=1+1\""))
+        try? fm.removeItem(at: td)
+    }
+    do {
+        let td = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("dopus-audio-\(getpid())"), fm = FileManager.default
+        try! fm.createDirectory(at: td, withIntermediateDirectories: true)
+        func tool(_ path: String, _ args: [String]) { let p = Process(); p.executableURL = URL(fileURLWithPath: path); p.arguments = args; try! p.run(); p.waitUntilExit() }
+        let aiff = td.appendingPathComponent("q.aiff"), m4a = td.appendingPathComponent("a.m4a"), fl = td.appendingPathComponent("a.flac"), mp3 = td.appendingPathComponent("a.mp3")
+        tool("/usr/bin/say", ["-o", aiff.path, "Test"])
+        tool("/usr/bin/afconvert", ["-f", "m4af", "-d", "aac", aiff.path, m4a.path])
+        let wav = td.appendingPathComponent("a.wav"), aif = td.appendingPathComponent("b.aiff")
+        tool("/usr/bin/afconvert", ["-f", "WAVE", "-d", "LEI16", aiff.path, wav.path])
+        tool("/usr/bin/afconvert", ["-f", "AIFF", "-d", "BEI16", aiff.path, aif.path])
+        tool("/usr/bin/afconvert", ["-f", "flac", "-d", "flac", aiff.path, fl.path])
+        // zehn stille MPEG-Rahmen
+        let frames = Data((0..<10).flatMap { _ in [UInt8(0xFF), 0xFB, 0x90, 0x64] + [UInt8](repeating: 0, count: 413) })
+        try! frames.write(to: mp3)
+        func value(_ u: URL, _ k: String) -> String? { EnMetadata.read(u).first { $0.group == "Medium" && $0.key == k }?.value }
+        let edit = EnMetaEdit(title: "Lied ü", author: "Band", date: "1999", album: "Platte", genre: "Rock", track: "3", comment: "Hallo")
+        for f in [mp3, fl, wav, aif, m4a] {
+            let n = f.pathExtension.uppercased()
+            do {
+                let size = try Data(contentsOf: f).count
+                let e = try EnMetadata.write(edit, to: f, copy: true)
+                check("EN \(n) schreiben", value(e, "title") == "Lied ü" && value(e, "artist") == "Band" && value(e, "albumName") == "Platte" && value(e, "type") == "Rock"
+                    && value(e, "creationDate")?.hasPrefix("1999") == true && value(e, "track") == "3" && value(e, "comment") == "Hallo")
+                check("EN \(n) Tags", EnMetadata.tags(EnMetadata.read(e), EnTagRules(album: true)).contains("Band"))
+                let e2 = try EnMetadata.write(EnMetaEdit(title: "Neu"), to: e, copy: true)
+                check("EN \(n) Rest bleibt", value(e2, "title") == "Neu" && value(e2, "artist") == "Band" && value(e2, "comment") == "Hallo")
+                let clean = try EnMetadata.remove(.all, from: e2, copy: true)
+                check("EN \(n) entfernen", value(clean, "title") == nil && value(clean, "artist") == nil && value(clean, "albumName") == nil)
+                if n == "WAV" || n == "AIFF" {
+                    let was = try AVAudioFile(forReading: f).length
+                    check("EN \(n) Ton unverändert", try AVAudioFile(forReading: e2).length == was && AVAudioFile(forReading: clean).length == was)
+                } else if n != "M4A" {
+                    let a = try Data(contentsOf: f), b = try Data(contentsOf: clean)
+                    check("EN \(n) Ton unverändert", b.suffix(2000) == a.suffix(2000) && b.count <= size)
+                } else {
+                    check("EN M4A spielbar", (try? AVAudioFile(forReading: clean))?.length == (try? AVAudioFile(forReading: f))?.length)
+                }
+            } catch { check("EN \(n): \(error.localizedDescription)", false) }
+        }
+        // Video-Behälter mit Aufnahmeort
+        do {
+            let mov = td.appendingPathComponent("v.mov")
+            let asset = AVURLAsset(url: m4a)
+            let x = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetPassthrough)!
+            let loc = AVMutableMetadataItem(); loc.identifier = .quickTimeMetadataLocationISO6709; loc.value = "+48.1000+011.5000/" as NSString
+            let ttl = AVMutableMetadataItem(); ttl.identifier = .quickTimeMetadataTitle; ttl.value = "Film" as NSString
+            x.metadata = [loc, ttl]; x.outputURL = mov; x.outputFileType = .mov
+            let done = DispatchSemaphore(value: 0); x.exportAsynchronously { done.signal() }; done.wait()
+            let clean = try EnMetadata.remove(.location, from: mov, copy: true)
+            check("EN MOV Ort entfernen", value(mov, "location") != nil && value(clean, "location") == nil && value(clean, "title") == "Film")
+        } catch { check("EN MOV: \(error.localizedDescription)", false) }
         try? fm.removeItem(at: td)
     }
     check("EN neue Befehle", ["ToggleMeta", "ToggleUtility", "ToggleDualTree", "Swap", "Duplicate", "Search"].allSatisfy { EnCommand($0) != nil })

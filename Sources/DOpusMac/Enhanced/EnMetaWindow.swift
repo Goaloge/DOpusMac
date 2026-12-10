@@ -8,7 +8,7 @@ final class EnMetaWindow: EnToolWindow {
     private let mode = NSSegmentedControl(labels: ["Anzeigen", "Tags erzeugen", "Bearbeiten", "Entfernen"], trackingMode: .selectOne, target: nil, action: nil)
     private let tagBox = NSStackView(), editBox = NSStackView(), removeBox = NSStackView()
     private var checks: [NSButton] = []
-    private let titleF = NSTextField(), authorF = NSTextField(), wordsF = NSTextField(), copyrightF = NSTextField(), dateF = NSTextField(), filter = NSSearchField()
+    private let titleF = NSTextField(), authorF = NSTextField(), wordsF = NSTextField(), copyrightF = NSTextField(), dateF = NSTextField(), albumF = NSTextField(), genreF = NSTextField(), trackF = NSTextField(), commentF = NSTextField(), filter = NSSearchField()
     private let what = NSPopUpButton()
     private let asCopy = NSButton(checkboxWithTitle: "Als Kopie speichern (Original bleibt unverändert)", target: nil, action: nil)
     private var go: NSButton!, export: NSButton!, places: [String: [String]] = [:], loading = true
@@ -28,12 +28,13 @@ final class EnMetaWindow: EnToolWindow {
         tagBox.orientation = .vertical; tagBox.alignment = .leading
         tagBox.addArrangedSubview(NSStackView(views: Array(checks[0..<5]))); tagBox.addArrangedSubview(NSStackView(views: Array(checks[5...])))
         controls.addArrangedSubview(tagBox)
-        for (f, ph, w) in [(titleF, "Titel", 200.0), (authorF, "Autor", 160), (wordsF, "Stichwörter, mit Komma", 220), (copyrightF, "Copyright (nur Bilder)", 200), (dateF, "Datum JJJJ-MM-TT HH:MM", 200)] as [(NSTextField, String, Double)] {
+        for (f, ph, w) in [(titleF, "Titel", 200.0), (authorF, "Autor / Interpret", 160), (wordsF, "Stichwörter, mit Komma", 220), (copyrightF, "Copyright", 160), (dateF, "Datum JJJJ-MM-TT HH:MM", 200), (albumF, "Album", 200), (genreF, "Genre", 140), (trackF, "Titelnr.", 70), (commentF, "Kommentar", 220)] as [(NSTextField, String, Double)] {
             f.placeholderString = ph; f.setAccessibilityLabel(ph); f.widthAnchor.constraint(equalToConstant: w).isActive = true
         }
         editBox.orientation = .vertical; editBox.alignment = .leading
         editBox.addArrangedSubview(NSStackView(views: [titleF, authorF, wordsF])); editBox.addArrangedSubview(NSStackView(views: [copyrightF, dateF]))
-        editBox.addArrangedSubview(label("Leere Felder bleiben unverändert. Schreiben geht bei JPEG, PNG, TIFF, PSD und PDF."))
+        editBox.addArrangedSubview(NSStackView(views: [label("Musik/Video:"), albumF, genreF, trackF, commentF]))
+        editBox.addArrangedSubview(label("Leere Felder bleiben unverändert. Schreiben geht bei JPEG, PNG, TIFF, PSD, PDF, MP3, FLAC, WAV, AIFF, M4A, MP4 und MOV."))
         controls.addArrangedSubview(editBox)
         what.addItems(withTitles: ["Nur den Aufnahmeort (GPS)", "Alle Metadaten"])
         removeBox.addArrangedSubview(label("Entfernen:")); removeBox.addArrangedSubview(what); controls.addArrangedSubview(removeBox)
@@ -94,7 +95,8 @@ final class EnMetaWindow: EnToolWindow {
         switch mode.selectedSegment {
         case 1: addTags()
         case 2:
-            let e = EnMetaEdit(title: titleF.stringValue, author: authorF.stringValue, keywords: wordsF.stringValue, copyright: copyrightF.stringValue, date: dateF.stringValue)
+            let e = EnMetaEdit(title: titleF.stringValue, author: authorF.stringValue, keywords: wordsF.stringValue, copyright: copyrightF.stringValue, date: dateF.stringValue,
+                               album: albumF.stringValue, genre: genreF.stringValue, track: trackF.stringValue, comment: commentF.stringValue)
             guard !e.isEmpty else { status.stringValue = "Kein Feld ausgefüllt"; return }
             write { try EnMetadata.write(e, to: $0, copy: $1) }
         case 3:

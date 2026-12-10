@@ -1,7 +1,6 @@
 import Foundation
 import ImageIO
 import PDFKit
-import AVFoundation
 import CoreLocation
 import UniformTypeIdentifiers
 
@@ -13,8 +12,9 @@ struct EnTagRules {
 
 /// Was in Dateien geschrieben werden soll; leer = unverändert lassen.
 struct EnMetaEdit {
-    var title = "", author = "", keywords = "", copyright = "", date = ""      // Datum: JJJJ-MM-TT HH:MM
-    var isEmpty: Bool { (title + author + keywords + copyright + date).trimmingCharacters(in: .whitespaces).isEmpty }
+    var title = "", author = "", keywords = "", copyright = "", date = ""      // Datum: JJJJ-MM-TT HH:MM, bei Musik auch nur JJJJ
+    var album = "", genre = "", track = "", comment = ""
+    var isEmpty: Bool { (title + author + keywords + copyright + date + album + genre + track + comment).trimmingCharacters(in: .whitespaces).isEmpty }
 }
 
 enum EnRemoval: Int { case location = 0, all = 1 }
@@ -52,30 +52,16 @@ enum EnMetadata {
         return CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as? [String: Any]
     }
     private static func isMedia(_ u: URL) -> Bool { UTType(filenameExtension: u.pathExtension)?.conforms(to: .audiovisualContent) == true }
-    private static func media(_ u: URL) -> [EnField] {
-        final class Box { var fields: [EnField] = [] }
-        let box = Box(), done = DispatchSemaphore(value: 0)
-        Task.detached {
-            let asset = AVURLAsset(url: u)
-            if let d = try? await asset.load(.duration), d.seconds.isFinite { box.fields.append(EnField(group: "Medium", key: "Dauer (s)", value: String(format: "%.1f", d.seconds))) }
-            for m in (try? await asset.load(.metadata)) ?? [] {
-                let key = m.commonKey?.rawValue ?? m.identifier?.rawValue ?? ""
-                if let v = try? await m.load(.stringValue), !key.isEmpty, !v.isEmpty { box.fields.append(EnField(group: "Medium", key: key, value: v)) }
-            }
-            done.signal()
-        }
-        done.wait()
-        return box.fields
-    }
-
     /// Alle Felder einer Datei: EXIF, IPTC, GPS, TIFF …, PDF-Angaben, Musik und Video, sonst Spotlight.
     static func read(_ u: URL) -> [EnField] {
         var out: [EnField] = []
         if u.pathExtension.lowercased() == "pdf", let d = PDFDocument(url: u) {
             out.append(EnField(group: "PDF", key: "Seiten", value: "\(d.pageCount)"))
             for (k, v) in d.documentAttributes ?? [:] { out.append(EnField(group: "PDF", key: "\(k)", value: text(v))) }
+        } else if let a = EnAudio.read(u) {
+            out = a
         } else if isMedia(u) {
-            out = media(u)
+            if let item = MDItemCreateWithURL(nil, u as CFURL), let d = MDItemCopyAttribute(item, kMDItemDurationSeconds) { out.append(EnField(group: "Medium", key: "Dauer (s)", value: text(d))) }
         } else if let p = properties(u) {
             for (k, v) in p {
                 if let sub = v as? [String: Any] {
@@ -146,7 +132,7 @@ enum EnMetadata {
     }
 
     // MARK: Schreiben
-    static let writable = ["jpg", "jpeg", "png", "tif", "tiff", "psd", "pdf"]
+    static let writable = ["jpg", "jpeg", "png", "tif", "tiff", "psd", "pdf"] + EnAudio.extensions
     static func canWrite(_ u: URL) -> Bool { writable.contains(u.pathExtension.lowercased()) }
 
     /// Schreibt über eine Zwischendatei. Ohne `copy` ersetzt das Ergebnis die Datei, das Original kommt in den Papierkorb.
@@ -187,6 +173,14 @@ enum EnMetadata {
         func clean(_ s: String) -> String { s.trimmingCharacters(in: .whitespaces) }
         let title = clean(e.title), author = clean(e.author), copyright = clean(e.copyright)
         let words = e.keywords.split(separator: ",").map { clean(String($0)) }.filter { !$0.isEmpty }
+        if EnAudio.extensions.contains(u.pathExtension.lowercased()) {
+            var set = ["title": title, "artist": author, "albumName": clean(e.album), "type": clean(e.genre), "track": clean(e.track),
+                       "comment": clean(e.comment), "copyright": copyright, "creationDate": clean(e.date)].filter { !$0.value.isEmpty }
+            if let d = set["creationDate"], d.range(of: #"^\d{4}(-\d{2}-\d{2}( \d{2}:\d{2})?)?$"#, options: .regularExpression) == nil { throw fail("Datum bitte als JJJJ oder JJJJ-MM-TT") }
+            if !words.isEmpty && set["comment"] == nil && set.isEmpty { set["comment"] = words.joined(separator: ", ") }
+            guard !set.isEmpty else { throw fail("Kein passendes Feld für Musik und Video") }
+            return try replace(u, copy: copy) { try EnAudio.write(u, to: $0, set: set) }
+        }
         var date: Date?
         if !clean(e.date).isEmpty {
             let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd HH:mm"; f.isLenient = false
@@ -203,6 +197,7 @@ enum EnMetadata {
                 }
                 return
             }
+            guard !(title + author + copyright).isEmpty || !words.isEmpty || date != nil else { throw fail("Kein passendes Feld für Bilder") }
             try copyImage(u, to: out) { _ in
                 let m = CGImageMetadataCreateMutable()
                 func set(_ dict: CFString, _ key: CFString, _ value: Any) { CGImageMetadataSetValueMatchingImageProperty(m, dict, key, value as CFTypeRef) }
@@ -223,6 +218,7 @@ enum EnMetadata {
         let isPDF = u.pathExtension.lowercased() == "pdf"
         if isPDF && what == .location { throw fail("PDF hat keinen Aufnahmeort") }
         return try replace(u, copy: copy) { out in
+            if EnAudio.extensions.contains(u.pathExtension.lowercased()) { try EnAudio.write(u, to: out, set: nil, removeLocation: what == .location); return }
             if isPDF { try pdf(u, to: out) { $0 = [:] }; return }
             try copyImage(u, to: out) { src in
                 if what == .location {
