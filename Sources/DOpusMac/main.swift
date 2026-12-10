@@ -884,6 +884,7 @@ if args.contains("--selftest") {
         check("EN Umbenennen ohne Aufnahmedaten", miss.problem?.hasPrefix("Fehlt") == true && !miss.changed)
         try? fm.removeItem(at: td)
     }
+    check("EN Tasten eindeutig", Set(EnController.menuEntries.map { "\($0.2)#\($0.3.rawValue)" }).count == EnController.menuEntries.count)
     check("EN neue Befehle", ["ToggleMeta", "ToggleUtility", "ToggleDualTree", "Swap", "Duplicate", "Search"].allSatisfy { EnCommand($0) != nil })
     try? en_efm.removeItem(at: en_ed)
     print(fails == 0 ? "ALLE OK" : "\(fails) FEHLER"); exit(fails == 0 ? 0 : 1)
