@@ -179,7 +179,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
     // MARK: Aufbau aus den Einstellungen
     func apply() {
         buildToolbar(); buildTree(); buildViewBar(); utility.apply()
-        viewBar.isHidden = !settings.showViewBar; utility.isHidden = !settings.showUtility; stack.isHidden = !settings.showStack; stack.update()
+        viewBar.isHidden = !settings.showViewBar; utility.isHidden = !settings.showUtility; stack.update()
         viewBar.layer?.backgroundColor = settings.color("panel").cgColor; metaText.textColor = settings.color("panelText")
         preview.isHidden = !settings.showPreview; if !settings.showPreview { code.isHidden = true }; info.isHidden = settings.showMeta; metaBox.isHidden = !settings.showMeta
         side.layer?.backgroundColor = settings.color("panel").cgColor
@@ -197,7 +197,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         ("sidebar.left", "Baum", \.showTree, "ToggleTree"), ("list.bullet.indent", "Zwei Bäume", \.dualTree, "ToggleDualTree"),
         ("rectangle.split.2x1", "Zwei Lister", \.dual, "ToggleDual"), ("rectangle.split.1x2", "Übereinander", \.vertical, "ToggleVertical"),
         ("eye", "Vorschau", \.showPreview, "TogglePreview"), ("info.circle", "Metadaten", \.showMeta, "ToggleMeta"),
-        ("rectangle.bottomthird.inset.filled", "Werkzeuge", \.showUtility, "ToggleUtility"), ("tray.full", "Datei-Stack", \.showStack, "ToggleStack")]
+        ("rectangle.bottomthird.inset.filled", "Werkzeuge", \.showUtility, "ToggleUtility")]
     private func buildViewBar() {
         for v in viewBar.arrangedSubviews { v.removeFromSuperview() }
         for (symbol, title, key, cmd) in EnController.viewToggles {
@@ -497,10 +497,8 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
             if !settings.showUtility { toggle(\.showUtility) }
             utility.show(3)
         case "ToggleUtility": toggle(\.showUtility)
-        case "ToggleStack": toggle(\.showStack)
         case "AddToStack":
             guard need() else { return }
-            if !settings.showStack { toggle(\.showStack) }
             let n = EnStack.add(sel); EnStack.reload()
             if n == 0 { message("Nichts Neues für den Datei-Stack (Dateien aus Archiven erst herauskopieren)") }
         case "Search":
