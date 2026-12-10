@@ -831,6 +831,22 @@ if args.contains("--selftest") {
         EnStack.remove([td.appendingPathComponent("a")]); unsetenv("DOPUS_EN_DIR")
         try? fm.removeItem(at: td)
     }
+    do {
+        let td = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("dopus-img-\(getpid())"), fm = FileManager.default
+        try! fm.createDirectory(at: td, withIntermediateDirectories: true)
+        let png = td.appendingPathComponent("b.png")
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 200, pixelsHigh: 100, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        try! rep.representation(using: .png, properties: [:])!.write(to: png)
+        let a = try? EnImageJob(format: 1, maxEdge: 50).run(png)
+        check("EN Bild verkleinern und JPEG", a?.lastPathComponent == "b bearbeitet.jpg" && a.flatMap { EnImageJob.size(of: $0) }.map { $0 == (50, 25) } == true && fm.fileExists(atPath: png.path))
+        let b = try? EnImageJob(turn: 1).run(png)
+        check("EN Bild drehen", b.flatMap { EnImageJob.size(of: $0) }.map { $0 == (100, 200) } == true)
+        let again = try? EnImageJob(turn: 1).run(png)
+        check("EN Bild nie überschreiben", again != nil && again != b)
+        check("EN Bild nicht vergrößern", EnImageJob(maxEdge: 999).resultSize(200, 100) == (200, 100))
+        check("EN Bild kaputt", (try? EnImageJob(turn: 1).run(td.appendingPathComponent("fehlt.jpg"))) == nil)
+        try? fm.removeItem(at: td)
+    }
     check("EN neue Befehle", ["ToggleMeta", "ToggleUtility", "ToggleDualTree", "Swap", "Duplicate", "Search"].allSatisfy { EnCommand($0) != nil })
     try? en_efm.removeItem(at: en_ed)
     print(fails == 0 ? "ALLE OK" : "\(fails) FEHLER"); exit(fails == 0 ? 0 : 1)
