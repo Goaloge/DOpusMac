@@ -140,7 +140,7 @@ final class EnAttrModule: EnModule {
             let three = (0..<3).map { _ in NSButton(checkboxWithTitle: "", target: nil, action: nil) }
             bits += three; grid.append([NSTextField(labelWithString: who)] + three)
         }
-        let g = NSGridView(views: grid); g.rowSpacing = 4; g.columnSpacing = 8; body.addArrangedSubview(g)
+        let g = NSGridView(views: grid); g.rowSpacing = 4; g.columnSpacing = 8; g.setContentHuggingPriority(.required, for: .horizontal); body.addArrangedSubview(g)
         wide(owner)
         apply = button("Übernehmen", #selector(save)); body.addArrangedSubview(apply)
     }

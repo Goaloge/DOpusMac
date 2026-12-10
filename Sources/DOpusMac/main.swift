@@ -182,6 +182,7 @@ if let i = args.firstIndex(of: "--snapshot-enhanced"), i + 1 < args.count {
     var view = c.window.contentView!
     if args.contains("--customize") { c.run("Customize"); view = c.customize!.window.contentView! }
     view.layoutSubtreeIfNeeded()
+    if let f = ProcessInfo.processInfo.environment["DOPUS_SNAP_SELECT"], !c.panes.isEmpty { c.panes[0].select(c.panes[0].url.appendingPathComponent(f)) }
     RunLoop.main.run(until: Date().addingTimeInterval(0.5))
     let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
     view.cacheDisplay(in: view.bounds, to: rep)

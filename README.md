@@ -8,6 +8,8 @@
 
 > **Hinweis:** DOpusMac ist ein **inoffizieller, unabhängiger Nachbau**. Es ist nicht mit GPSoftware (Hersteller von „Directory Opus“) oder den Autoren des Amiga-Programms verbunden und wird von ihnen nicht unterstützt. „Directory Opus“ ist eine Marke ihrer Inhaber. Das Amiga-Programm *Directory Opus 4* (Jonathan Potter, später GPL-Version von Jacek Rzeuski u. a.) war Vorbild für Aussehen und Bedienung.
 
+Dazu kommt seit Version 0.3.0 ein zweites, modernes Fenster: der [Enhanced-Modus](#enhanced-modus).
+
 *English summary: DOpusMac is an unofficial, pixel-faithful recreation of the Amiga file manager Directory Opus 4 for macOS (Swift/AppKit, no dependencies, GPL v3). It reproduces the original look (Topaz 8 font, Amiga palette, two-lister layout, button bank, requesters) and maps the classic functions to macOS equivalents. This README is in German; screenshots are self-explanatory.*
 
 ---
@@ -15,6 +17,7 @@
 ## Inhalt
 
 1. [Idee und Stand](#idee-und-stand)
+1. [Enhanced-Modus](#enhanced-modus)
 2. [Installieren und starten](#installieren-und-starten)
 3. [Das Hauptfenster](#das-hauptfenster)
 4. [Bedienung](#bedienung)
@@ -42,25 +45,43 @@ Der Stand ist ein **funktionsfähiger Prototyp (Version 0.3.0)**: Das Hauptfenst
 
 ## Enhanced-Modus
 
+Ein zweites, modernes Fenster neben dem Retro-Programm: Menü **Enhanced → Enhanced-Fenster öffnen** (Cmd+E) oder Knopf **Enhanced** in der Konfiguration. Zwei Lister mit Tabs, Ordnerbaum, Vorschau, Filter, Details oder Symbole, Drag-and-drop mit dem Finder, Kopieren/Verschieben im Hintergrund, Rückgängig für Verschieben und Umbenennen. Unter **Anpassen** lassen sich Knöpfe (Befehl, eigenes Icon, Farbe), Farbthemen, Ansicht und Favoriten ändern sowie die Einstellungen exportieren. Befehle: `Copy`, `Move`, `Go PATH=…`, `Run CMD="…"` u. a.
+
+![Enhanced-Fenster mit zwei Listern, Metadaten und Datei-Stack](docs/screenshots/enhanced-fenster.png)
+
+### Fenster und Ansichten
+
 Es lassen sich mehrere Fenster öffnen (Cmd+N); der Fensteraufbau samt Tabs und Größe kann als benanntes Layout gespeichert (Cmd+Shift+S) und über das Menü „Layouts“ oder einen Knopf (`LoadLayout NAME="…"`) geladen werden.
 
-Unter „Extras“ gibt es Mehrfach-Umbenennen mit Vorschau (Cmd+Shift+R), Ordner synchronisieren (Cmd+Shift+A) und Duplikate finden (Cmd+Shift+D). Gelöschtes und Ersetztes landet im Papierkorb.
+Unter **Fenster zusammensetzen** wählst du die Module (Ordnerbaum, Vorschau, Metadaten, Datei-Stack, Leisten), ihre Seite und Breite und speicherst das Ganze als Layout. Dazu kommen fünf Zusatzmodule: **Attribute und Rechte**, **Git** (nur lesend), **Papierkorb**, **Programme** und eine einfache **Befehlszeile**.
+
+Umschaltbar sind Baum (gemeinsam oder je Lister), ein oder zwei Lister, übereinander, Vorschau (F7), Metadaten mit Tags (F9) und der untere Bereich mit Suche, Protokoll und Rückgängig-Liste. Neuer Ordner liegt auf Cmd+Shift+N.
 
 Zu den Ansichten gehören die flache Ansicht aller Unterordner (Cmd+Shift+F), eine je Ordner gemerkte Ansicht aus Spalten, Sortierung und Symbolen (Cmd+Shift+M), Miniaturen für Bilder, Videos und PDF sowie die Farbmarken des Finders (Rechtsklick auf eine Zeile).
 
+![Symbolansicht mit Miniaturen links, Spaltenansicht rechts](docs/screenshots/enhanced-ansichten.png)
+
+![Zusatzmodule: Attribute und Rechte, Git, Befehlszeile](docs/screenshots/enhanced-module.png)
+
+### Dateien bearbeiten
+
 Kopieren und Verschieben laufen in einer Warteschlange: Aufträge lassen sich anhalten, abbrechen und entfernen (Werkzeugbereich „Aufträge“, Cmd+J). Beim Kopieren greift die Pause auch mitten in Ordnern, beim Verschieben zwischen den markierten Objekten. Ist eine Datei schon vorhanden, zeigt ein Fenster beide nebeneinander mit Größe, Datum und Inhaltsvergleich.
 
-Unter „Anpassen“ lassen sich neben den Knöpfen auch das Rechtsklick-Menü, ein eigenes Menü, die Tastenkürzel und eigene zsh-Skripte einstellen. Skripte bekommen die markierten Dateien als `"$@"` und die beiden Ordner als `$SOURCE` und `$DEST`; ihre Ausgabe steht im Protokoll.
+Der **Datei-Stack** ist ein großes Feld rechts im Fenster: Dateien und Ordner aus beliebigen Orten (auch aus dem Finder) darauf ziehen und dann gemeinsam verschieben oder kopieren – per Knopf oder indem man den Stapel an „⠿ Stapel ziehen“ herauszieht. Sie bleibt über Neustarts erhalten.
 
-Archive (zip, tar, gz, bz2, xz, 7z) öffnen sich per Doppelklick wie ein Ordner; darin wird nur gelesen. „Extras → Server“ (Cmd+K) verbindet mit SFTP (Anmeldung mit SSH-Schlüssel) oder FTP/FTPS: blättern, herunterladen, hochladen, umbenennen, löschen. Passwörter werden nicht gespeichert.
+Unter „Extras“ gibt es Mehrfach-Umbenennen mit Vorschau (Cmd+Shift+R), Ordner synchronisieren (Cmd+Shift+A) und Duplikate finden (Cmd+Shift+D). Gelöschtes und Ersetztes landet im Papierkorb.
 
-„Extras → Metadaten (EXIF)“ (Ctrl+Cmd+M) zeigt alle Angaben der markierten Dateien (EXIF, IPTC, GPS, PDF, Musik und Video) – geschrieben auch in MP3, FLAC, WAV, AIFF, M4A, MP4 und MOV, macht daraus Finder-Tags, schreibt Titel, Autor, Stichwörter, Copyright und Aufnahmedatum in JPEG, PNG, TIFF, PSD und PDF und entfernt Aufnahmeort oder alle Metadaten. Bilddaten werden dabei nicht neu komprimiert, ersetzte Originale landen im Papierkorb.
+Beim **Abgleichen** stellt ein Doppelklick beide Fassungen gegenüber: Größe und Datum, bei Textdateien die geänderten Zeilen, bei Bildern beide nebeneinander.
 
 **Ordnergrößen** lassen sich in der Liste einblenden, Archive entpacken und ZIP-Archive ergänzen. Neue Datei, Alias, Symlink, **Prüfsummen** mit Vergleich, eine **Spaltenansicht** wie im Finder (Ctrl+Cmd+L), Teilen und AirDrop gibt es unter „Extras“ und per Rechtsklick.
 
 Dazu kommen: Auswählen nach Name, Typ, Größe und Alter, eine Speicherplatz-Ansicht mit den größten Ordnern und Dateien, „Terminal hier öffnen“, Favoriten per Rechtsklick, macOS-Kurzbefehle (auch als Knopf in der Leiste) und eine farbige Quelltext-Vorschau.
 
-Der **Datei-Stack** ist ein großes Feld rechts im Fenster: Dateien und Ordner aus beliebigen Orten (auch aus dem Finder) darauf ziehen und dann gemeinsam verschieben oder kopieren – per Knopf oder indem man den Stapel an „⠿ Stapel ziehen“ herauszieht. Sie bleibt über Neustarts erhalten.
+Archive (zip, tar, gz, bz2, xz, 7z) öffnen sich per Doppelklick wie ein Ordner; darin wird nur gelesen. „Extras → Server“ (Cmd+K) verbindet mit SFTP (Anmeldung mit SSH-Schlüssel) oder FTP/FTPS: blättern, herunterladen, hochladen, umbenennen, löschen. Passwörter werden nicht gespeichert.
+
+### Fotos, Musik und Metadaten
+
+„Extras → Metadaten (EXIF)“ (Ctrl+Cmd+M) zeigt alle Angaben der markierten Dateien (EXIF, IPTC, GPS, PDF, Musik und Video) – geschrieben auch in MP3, FLAC, WAV, AIFF, M4A, MP4 und MOV, macht daraus Finder-Tags, schreibt Titel, Autor, Stichwörter, Copyright und Aufnahmedatum in JPEG, PNG, TIFF, PSD und PDF und entfernt Aufnahmeort oder alle Metadaten. Bilddaten werden dabei nicht neu komprimiert, ersetzte Originale landen im Papierkorb.
 
 **Bilder bearbeiten** ändert viele Bilder auf einmal: Größe, Format (JPEG, PNG, HEIC, TIFF) und Drehung, mit Vorschau der Ergebnisse. Ohne Häkchen entstehen neue Dateien mit dem Zusatz „bearbeitet“; mit Häkchen kommen die Originale in den Papierkorb.
 
@@ -68,17 +89,13 @@ Der **Datei-Stack** ist ein großes Feld rechts im Fenster: Dateien und Ordner a
 
 Das **Mehrfach-Umbenennen** kennt auch Aufnahmedatum `{taken}`, Uhrzeit `{time}` und Kamera `{camera}` aus Fotos und Videos.
 
-Beim **Abgleichen** stellt ein Doppelklick beide Fassungen gegenüber: Größe und Datum, bei Textdateien die geänderten Zeilen, bei Bildern beide nebeneinander.
+### Anpassen und automatisieren
+
+Unter „Anpassen“ lassen sich neben den Knöpfen auch das Rechtsklick-Menü, ein eigenes Menü, die Tastenkürzel und eigene zsh-Skripte einstellen. Skripte bekommen die markierten Dateien als `"$@"` und die beiden Ordner als `$SOURCE` und `$DEST`; ihre Ausgabe steht im Protokoll.
 
 Die **Ordner-Überwachung** bearbeitet neu hinzukommende Dateien von selbst: verschieben, kopieren, umbenennen oder an einen Kurzbefehl geben. Sie wird erst nach einer Sicherheitsabfrage eingeschaltet und läuft, solange das Programm läuft; vorhandene Dateien bleiben unberührt und nichts wird überschrieben.
 
 **Administratorrechte** sind von Haus aus aus. Unter Anpassen → Ansicht nach einer Sicherheitsabfrage eingeschaltet, lassen sich Dateien als Administrator kopieren, verschieben oder in den Papierkorb legen; macOS fragt dabei das Passwort ab. Systemordner bleiben tabu.
-
-Unter **Fenster zusammensetzen** wählst du die Module (Ordnerbaum, Vorschau, Metadaten, Datei-Stack, Leisten), ihre Seite und Breite und speicherst das Ganze als Layout. Dazu kommen fünf Zusatzmodule: **Attribute und Rechte**, **Git** (nur lesend), **Papierkorb**, **Programme** und eine einfache **Befehlszeile**.
-
-Umschaltbar sind Baum (gemeinsam oder je Lister), ein oder zwei Lister, übereinander, Vorschau (F7), Metadaten mit Tags (F9) und der untere Bereich mit Suche, Protokoll und Rückgängig-Liste. Neuer Ordner liegt auf Cmd+Shift+N.
-
-Ein zweites, modernes Fenster neben dem Retro-Programm: Menü **Enhanced → Enhanced-Fenster öffnen** (Cmd+E) oder Knopf **Enhanced** in der Konfiguration. Zwei Lister mit Tabs, Ordnerbaum, Vorschau, Filter, Details oder Symbole, Drag-and-drop mit dem Finder, Kopieren/Verschieben im Hintergrund, Rückgängig für Verschieben und Umbenennen. Unter **Anpassen** lassen sich Knöpfe (Befehl, eigenes Icon, Farbe), Farbthemen, Ansicht und Favoriten ändern sowie die Einstellungen exportieren. Befehle: `Copy`, `Move`, `Go PATH=…`, `Run CMD="…"` u. a.
 
 ## Installieren und starten
 
