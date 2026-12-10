@@ -66,6 +66,8 @@ Der **Datei-Stack** ist ein großes Feld rechts im Fenster: Dateien und Ordner a
 
 Das **Mehrfach-Umbenennen** kennt auch Aufnahmedatum `{taken}`, Uhrzeit `{time}` und Kamera `{camera}` aus Fotos und Videos.
 
+Beim **Abgleichen** stellt ein Doppelklick beide Fassungen gegenüber: Größe und Datum, bei Textdateien die geänderten Zeilen, bei Bildern beide nebeneinander.
+
 Umschaltbar sind Baum (gemeinsam oder je Lister), ein oder zwei Lister, übereinander, Vorschau (F7), Metadaten mit Tags (F9) und der untere Bereich mit Suche, Protokoll und Rückgängig-Liste. Neuer Ordner liegt auf Cmd+Shift+N.
 
 Ein zweites, modernes Fenster neben dem Retro-Programm: Menü **Enhanced → Enhanced-Fenster öffnen** (Cmd+E) oder Knopf **Enhanced** in der Konfiguration. Zwei Lister mit Tabs, Ordnerbaum, Vorschau, Filter, Details oder Symbole, Drag-and-drop mit dem Finder, Kopieren/Verschieben im Hintergrund, Rückgängig für Verschieben und Umbenennen. Unter **Anpassen** lassen sich Knöpfe (Befehl, eigenes Icon, Farbe), Farbthemen, Ansicht und Favoriten ändern sowie die Einstellungen exportieren. Befehle: `Copy`, `Move`, `Go PATH=…`, `Run CMD="…"` u. a.

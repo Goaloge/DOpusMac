@@ -115,6 +115,7 @@ final class EnSyncWindow: EnToolWindow {
     private let modes = NSPopUpButton()
     private let content = NSButton(checkboxWithTitle: "Inhalt vergleichen (langsamer)", target: nil, action: nil)
     private var go: NSButton!, stop: NSButton!
+    private var compares: [EnCompareWindow] = []
 
     init(_ c: EnController, source: URL, dest: URL) {
         self.source = source; self.dest = dest
@@ -126,6 +127,8 @@ final class EnSyncWindow: EnToolWindow {
         stop = button("Abbrechen", #selector(cancel)); go = button("Ausführen", #selector(run))
         footer.addArrangedSubview(button("Markierte auslassen", #selector(skip))); footer.addArrangedSubview(stop); footer.addArrangedSubview(go)
         stop.isEnabled = false
+        table.target = self; table.doubleAction = #selector(sideBySide)
+        controls.addArrangedSubview(label("Doppelklick auf einen Eintrag stellt beide Fassungen gegenüber."))
         compare()
     }
     @objc private func compare() {
@@ -141,6 +144,13 @@ final class EnSyncWindow: EnToolWindow {
         let n = items.filter { $0.action != .conflict }.count
         status.stringValue = items.isEmpty ? "Nichts zu tun" : "\(n) Aktionen, \(items.count - n) Konflikte"
         go.isEnabled = n > 0
+    }
+    @objc private func sideBySide() {
+        let row = table.clickedRow >= 0 ? table.clickedRow : table.selectedRow
+        guard row >= 0 && row < items.count else { return }
+        let path = items[row].path
+        let w = EnCompareWindow(source: source.appendingPathComponent(path), dest: dest.appendingPathComponent(path), name: path)
+        compares.removeAll { !$0.window.isVisible }; compares.append(w); w.window.makeKeyAndOrderFront(nil)
     }
     @objc private func skip() {
         for i in table.selectedRowIndexes.reversed() where i < items.count { items.remove(at: i) }

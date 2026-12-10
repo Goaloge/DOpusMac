@@ -885,6 +885,24 @@ if args.contains("--selftest") {
         try? fm.removeItem(at: td)
     }
     check("EN Tasten eindeutig", Set(EnController.menuEntries.map { "\($0.2)#\($0.3.rawValue)" }).count == EnController.menuEntries.count)
+    do {
+        let d = EnCompare.diff(source: ["a", "NEU", "c"], dest: ["a", "ALT", "c"])
+        check("EN Vergleich Zeilen", d.filter { $0.kind == .source }.map { $0.text } == ["NEU"] && d.filter { $0.kind == .dest }.map { $0.text } == ["ALT"])
+        let long = (1...20).map { "\($0)" }
+        var changed = long; changed[9] = "x"
+        let g = EnCompare.diff(source: changed, dest: long)
+        check("EN Vergleich fasst Gleiches zusammen", g.filter { $0.kind == .gap }.count == 2 && g.count == 10)
+        let td = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("dopus-cmp-\(getpid())"), fm = FileManager.default
+        try! fm.createDirectory(at: td, withIntermediateDirectories: true)
+        let a = td.appendingPathComponent("a.txt"), b = td.appendingPathComponent("b.txt")
+        try! "eins\r\nzwei\r\n".write(to: a, atomically: true, encoding: .utf8); try! "eins\nzwei\n".write(to: b, atomically: true, encoding: .utf8)
+        check("EN Vergleich Zeilenenden", EnCompare.lines(a) == ["eins", "zwei"] && EnCompare.result(source: a, dest: b).summary.hasPrefix("Gleicher Text"))
+        check("EN Vergleich gleich", EnCompare.result(source: a, dest: a).summary.hasPrefix("Der Inhalt ist gleich"))
+        check("EN Vergleich nur eine Seite", EnCompare.result(source: a, dest: td.appendingPathComponent("fehlt")).summary == "Nur in der Quelle vorhanden.")
+        try! Data([0, 1, 2]).write(to: b)
+        check("EN Vergleich Binär", EnCompare.result(source: a, dest: b).summary.hasPrefix("Der Inhalt ist verschieden"))
+        try? fm.removeItem(at: td)
+    }
     check("EN neue Befehle", ["ToggleMeta", "ToggleUtility", "ToggleDualTree", "Swap", "Duplicate", "Search"].allSatisfy { EnCommand($0) != nil })
     try? en_efm.removeItem(at: en_ed)
     print(fails == 0 ? "ALLE OK" : "\(fails) FEHLER"); exit(fails == 0 ? 0 : 1)
