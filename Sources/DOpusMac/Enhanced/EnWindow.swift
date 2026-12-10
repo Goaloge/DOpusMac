@@ -54,7 +54,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
     }
     private func buildExtraMenu() {
         extraMenu.removeAllItems(); extraMenu.addItem(withTitle: "Extras")
-        for (title, cmd) in [("Mehrfach-Umbenennen …", "BatchRename"), ("Ordner synchronisieren …", "Sync"), ("Duplikate finden …", "Duplicates"), ("Server (SFTP/FTP) …", "Server"), ("Flache Ansicht", "Flat"), ("Miniaturen an/aus", "Thumbnails"), ("Miniaturen klein", "Thumbnails SIZE=64"), ("Miniaturen groß", "Thumbnails SIZE=160"), ("Ansicht für diesen Ordner merken", "RememberView"), ("Gemerkte Ansicht vergessen", "ForgetView")] {
+        for (title, cmd) in [("Mehrfach-Umbenennen …", "BatchRename"), ("Ordner synchronisieren …", "Sync"), ("Duplikate finden …", "Duplicates"), ("Server (SFTP/FTP) …", "Server"), ("Metadaten (EXIF) …", "Metadata"), ("Flache Ansicht", "Flat"), ("Miniaturen an/aus", "Thumbnails"), ("Miniaturen klein", "Thumbnails SIZE=64"), ("Miniaturen groß", "Thumbnails SIZE=160"), ("Ansicht für diesen Ordner merken", "RememberView"), ("Gemerkte Ansicht vergessen", "ForgetView")] {
             let i = NSMenuItem(title: title, action: #selector(layoutPicked(_:)), keyEquivalent: ""); i.target = self; i.representedObject = cmd; extraMenu.menu!.addItem(i)
         }
     }
@@ -383,6 +383,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         }
         switch c.name {
         case "Server": openTool(EnServerWindow(self))
+        case "Metadata": if need() { openTool(EnMetaWindow(self, files: sel)) }
         case "Back": p.goBack()
         case "Forward": p.goForward()
         case "Up": p.goUp()
@@ -627,7 +628,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         ("Versteckte Dateien", "ToggleHidden", ".", [.command, .shift]), ("Flache Ansicht", "Flat", "f", [.command, .shift]),
         ("Ansicht für diesen Ordner merken", "RememberView", "m", [.command, .shift]), ("Lister tauschen", "Swap", "s", [.command, .option]), ("Im anderen Lister zeigen", "Duplicate", "o", [.command, .option]),
         ("Mehrfach-Umbenennen …", "BatchRename", "r", [.command, .shift]), ("Ordner synchronisieren …", "Sync", "a", [.command, .shift]),
-        ("Duplikate finden …", "Duplicates", "d", [.command, .shift]), ("Server (SFTP/FTP) …", "Server", "k", .command), ("Neues Fenster", "NewWindow", "n", .command), ("Layout speichern …", "SaveLayout", "s", [.command, .shift]),
+        ("Duplikate finden …", "Duplicates", "d", [.command, .shift]), ("Server (SFTP/FTP) …", "Server", "k", .command), ("Metadaten (EXIF) …", "Metadata", "m", [.command, .control]), ("Neues Fenster", "NewWindow", "n", .command), ("Layout speichern …", "SaveLayout", "s", [.command, .shift]),
         ("Aufträge anzeigen", "Queue", "j", .command), ("Pause / Fortsetzen", "PauseJobs", "p", [.command, .option]), ("Auftrag abbrechen", "CancelJob", ".", .command),
         ("Anpassen …", "Customize", ",", .command)]
     @objc func menuCommand(_ m: NSMenuItem) { if let c = m.representedObject as? String { run(c) } }

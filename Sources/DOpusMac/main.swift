@@ -1,3 +1,5 @@
+import PDFKit
+import ImageIO
 import AppKit
 
 /// Rendert das Hauptfenster ohne GUI in eine PNG-Datei (zum Vergleich mit Screenshots).
@@ -702,6 +704,39 @@ if args.contains("--selftest") {
             } catch { check("EN FTP: \(error.localizedDescription)", false) }
         }
         try? fm.removeItem(at: td); EnArchive.cleanUp()
+    }
+    do {
+        let td = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("dopus-meta-\(getpid())"), fm = FileManager.default
+        try! fm.createDirectory(at: td, withIntermediateDirectories: true)
+        let img = td.appendingPathComponent("foto.jpg")
+        let ctx = CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        ctx.setFillColor(CGColor(red: 1, green: 0.5, blue: 0, alpha: 1)); ctx.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+        let d = CGImageDestinationCreateWithURL(img as CFURL, "public.jpeg" as CFString, 1, nil)!
+        CGImageDestinationAddImage(d, ctx.makeImage()!, [kCGImagePropertyOrientation: 6,
+            kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: "2019:07:04 12:00:00"],
+            kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFModel: "Testkamera"],
+            kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 48.1, kCGImagePropertyGPSLatitudeRef: "N", kCGImagePropertyGPSLongitude: 11.5, kCGImagePropertyGPSLongitudeRef: "E"]] as CFDictionary)
+        CGImageDestinationFinalize(d)
+        func value(_ u: URL, _ g: String, _ k: String) -> String? { EnMetadata.read(u).first { $0.group == g && $0.key == k }?.value }
+        let t = EnMetadata.tags(EnMetadata.read(img), EnTagRules(month: true))
+        check("EN EXIF lesen und Tags", t == ["2019", "2019-07", "Testkamera", "Mit Ort"] && EnMetadata.coordinate(img) != nil)
+        do {
+            let noGPS = try EnMetadata.remove(.location, from: img, copy: true)
+            check("EN GPS entfernen", EnMetadata.coordinate(noGPS) == nil && value(noGPS, "TIFF", "Model") == "Testkamera" && EnMetadata.coordinate(img) != nil)
+            let none = try EnMetadata.remove(.all, from: img, copy: true)
+            check("EN Metadaten entfernen", EnMetadata.coordinate(none) == nil && value(none, "TIFF", "Model") == nil && value(none, "Exif", "DateTimeOriginal") == nil && value(none, "Bild", "Orientation") == "6")
+            let e = try EnMetadata.write(EnMetaEdit(title: "Titel", author: "Ich", keywords: "eins, zwei", copyright: "C", date: "2001-02-03 04:05"), to: img, copy: true)
+            check("EN EXIF schreiben", value(e, "IPTC", "ObjectName") == "Titel" && value(e, "TIFF", "Artist") == "Ich" && value(e, "TIFF", "Copyright") == "C"
+                && value(e, "IPTC", "Keywords") == "eins, zwei" && value(e, "Exif", "DateTimeOriginal") == "2001:02:03 04:05:00" && value(e, "TIFF", "Model") == "Testkamera")
+            let pdf = td.appendingPathComponent("a.pdf"), doc = PDFDocument(); doc.insert(PDFPage(), at: 0); doc.write(to: pdf)
+            let p2 = try EnMetadata.write(EnMetaEdit(title: "Bericht", author: "Ich", keywords: "x, y"), to: pdf, copy: true)
+            check("EN PDF-Angaben", value(p2, "PDF", "Title") == "Bericht" && value(p2, "PDF", "Author") == "Ich" && EnMetadata.tags(EnMetadata.read(p2), EnTagRules()).contains("x"))
+            let p3 = try EnMetadata.remove(.all, from: p2, copy: true)
+            check("EN PDF-Angaben entfernen", value(p3, "PDF", "Title") == nil && value(p3, "PDF", "Author") == nil)
+        } catch { check("EN Metadaten: \(error.localizedDescription)", false) }
+        check("EN falsches Datum", (try? EnMetadata.write(EnMetaEdit(date: "gestern"), to: img, copy: true)) == nil)
+        check("EN CSV ohne Formeln", EnMetadata.csv([(img, [EnField(group: "g", key: "k", value: "=1+1")])]).contains("\"'=1+1\""))
+        try? fm.removeItem(at: td)
     }
     check("EN neue Befehle", ["ToggleMeta", "ToggleUtility", "ToggleDualTree", "Swap", "Duplicate", "Search"].allSatisfy { EnCommand($0) != nil })
     try? en_efm.removeItem(at: en_ed)
