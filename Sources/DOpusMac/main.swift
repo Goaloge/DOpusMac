@@ -817,6 +817,20 @@ if args.contains("--selftest") {
         var set = EnSettings(); set.buttons = [EnButton("x", "Shortcut NAME=x", "")]
         check("EN Kurzbefehl in Importwarnung", EnController.shellEntries(set).count == 1)
     }
+    do {
+        let td = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("dopus-stack-\(getpid())"), fm = FileManager.default
+        try! fm.createDirectory(at: td.appendingPathComponent("a/b"), withIntermediateDirectories: true)
+        let f = td.appendingPathComponent("a/b/x.txt"); try! "x".write(to: f, atomically: true, encoding: .utf8)
+        setenv("DOPUS_EN_DIR", td.appendingPathComponent("cfg").path, 1)
+        let before = EnStack.items
+        check("EN Ablage sammeln", EnStack.add([f, td.appendingPathComponent("a"), f]) == 2 && EnStack.add([td.appendingPathComponent("fehlt")]) == 0)
+        check("EN Ablage gemerkt", (try? String(contentsOf: EnStack.file, encoding: .utf8))?.contains("x.txt") == true)
+        check("EN Ablage ohne Doppeltes", EnStack.topLevel([f, td.appendingPathComponent("a")]).map { $0.lastPathComponent } == ["a"])
+        try! fm.removeItem(at: f); EnStack.prune()
+        check("EN Ablage aufräumen", EnStack.items.map { $0.lastPathComponent }.suffix(1) == ["a"] && EnStack.items.count == before.count + 1)
+        EnStack.remove([td.appendingPathComponent("a")]); unsetenv("DOPUS_EN_DIR")
+        try? fm.removeItem(at: td)
+    }
     check("EN neue Befehle", ["ToggleMeta", "ToggleUtility", "ToggleDualTree", "Swap", "Duplicate", "Search"].allSatisfy { EnCommand($0) != nil })
     try? en_efm.removeItem(at: en_ed)
     print(fails == 0 ? "ALLE OK" : "\(fails) FEHLER"); exit(fails == 0 ? 0 : 1)

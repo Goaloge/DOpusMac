@@ -392,7 +392,7 @@ final class EnPane: NSView, NSMenuDelegate, NSTableViewDataSource, NSTableViewDe
             for l in EnLabel.all { add("Farbmarke \(l.name)", "Label COLOR=\(l.name)") }
             add("Farbmarke entfernen", "Label COLOR=keine")
             m.addItem(.separator())
-            add("Terminal hier öffnen", "Terminal"); add("Zu Favoriten hinzufügen", "AddFavorite")
+            add("In die Ablage legen", "AddToStack"); add("Terminal hier öffnen", "Terminal"); add("Zu Favoriten hinzufügen", "AddFavorite")
             let here = r >= 0 && r < items.count && items[r].isDir ? items[r].url : url
             if s.favorites.contains(where: { ($0 as NSString).expandingTildeInPath == here.path }) { add("Aus Favoriten entfernen", "RemoveFavorite") }
             if !s.contextMenu.isEmpty { m.addItem(.separator()) }
@@ -425,14 +425,19 @@ final class EnPane: NSView, NSMenuDelegate, NSTableViewDataSource, NSTableViewDe
             if info.draggingSource as? NSTableView === t { return [] }
             t.setDropRow(-1, dropOperation: .on)
         }
-        return info.draggingSourceOperationMask.contains(.copy) && NSEvent.modifierFlags.contains(.option) ? .copy : (info.draggingSource is NSTableView ? .move : .copy)
+        return info.draggingSourceOperationMask.contains(.copy) && NSEvent.modifierFlags.contains(.option) ? .copy : (EnPane.ownDrag(info) ? .move : .copy)
     }
     func tableView(_ t: NSTableView, acceptDrop info: NSDraggingInfo, row: Int, dropOperation op: NSTableView.DropOperation) -> Bool {
-        drop(info, into: row >= 0 && row < items.count && items[row].isDir ? items[row].url : url, move: info.draggingSource is NSTableView && !NSEvent.modifierFlags.contains(.option))
+        drop(info, into: row >= 0 && row < items.count && items[row].isDir ? items[row].url : url, move: EnPane.ownDrag(info) && !NSEvent.modifierFlags.contains(.option))
     }
+    /// Aus dem Programm selbst gezogen (Lister, Ablage): verschieben, sonst kopieren.
+    static func ownDrag(_ info: NSDraggingInfo) -> Bool { info.draggingSource is NSTableView || info.draggingSource is NSCollectionView || info.draggingSource is EnStackHandle }
     private func drop(_ info: NSDraggingInfo, into dir: URL, move: Bool) -> Bool {
         guard let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty else { return false }
-        DispatchQueue.main.async { self.owner?.transfer(urls, to: dir, move: move) }
+        // Was schon in diesem Ordner liegt, nicht noch einmal verschieben oder verdoppeln
+        let list = urls.filter { $0.deletingLastPathComponent().standardizedFileURL.path != dir.standardizedFileURL.path }
+        guard !list.isEmpty else { return false }
+        DispatchQueue.main.async { self.owner?.transfer(list, to: dir, move: move) }
         return true
     }
 
@@ -453,10 +458,10 @@ final class EnPane: NSView, NSMenuDelegate, NSTableViewDataSource, NSTableViewDe
     func collectionView(_ c: NSCollectionView, didDeselectItemsAt p: Set<IndexPath>) { updateStatus(); owner?.selectionChanged(self) }
     func collectionView(_ c: NSCollectionView, pasteboardWriterForItemAt p: IndexPath) -> NSPasteboardWriting? { items[p.item].url as NSURL }
     func collectionView(_ c: NSCollectionView, validateDrop info: NSDraggingInfo, proposedIndexPath p: AutoreleasingUnsafeMutablePointer<NSIndexPath>, dropOperation op: UnsafeMutablePointer<NSCollectionView.DropOperation>) -> NSDragOperation {
-        info.draggingSource as? NSCollectionView === c ? [] : (info.draggingSource is NSCollectionView || info.draggingSource is NSTableView ? .move : .copy)
+        info.draggingSource as? NSCollectionView === c ? [] : (EnPane.ownDrag(info) ? .move : .copy)
     }
     func collectionView(_ c: NSCollectionView, acceptDrop info: NSDraggingInfo, indexPath: IndexPath, dropOperation: NSCollectionView.DropOperation) -> Bool {
-        drop(info, into: url, move: (info.draggingSource is NSCollectionView || info.draggingSource is NSTableView) && !NSEvent.modifierFlags.contains(.option))
+        drop(info, into: url, move: EnPane.ownDrag(info) && !NSEvent.modifierFlags.contains(.option))
     }
 }
 
