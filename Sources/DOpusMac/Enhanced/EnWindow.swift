@@ -54,7 +54,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
     }
     private func buildExtraMenu() {
         extraMenu.removeAllItems(); extraMenu.addItem(withTitle: "Extras")
-        for (title, cmd) in [("Mehrfach-Umbenennen …", "BatchRename"), ("Ordner synchronisieren …", "Sync"), ("Duplikate finden …", "Duplicates"), ("Server (SFTP/FTP) …", "Server"), ("Metadaten (EXIF) …", "Metadata"), ("Bilder bearbeiten …", "Images"), ("Audio-Tags …", "AudioTags"), ("Ordner-Überwachung …", "Watch"), ("Als Administrator ins Ziel kopieren", "Admin DO=copy"), ("Als Administrator ins Ziel verschieben", "Admin DO=move"), ("Als Administrator in den Papierkorb", "Admin DO=trash"), ("Auswählen nach …", "SelectBy"), ("Speicherplatz …", "SizeBrowser"), ("Terminal hier öffnen", "Terminal"), ("Zu Favoriten hinzufügen", "AddFavorite"), ("In den Datei-Stack legen", "AddToStack"), ("Kurzbefehle …", "Shortcuts"), ("Flache Ansicht", "Flat"), ("Miniaturen an/aus", "Thumbnails"), ("Miniaturen klein", "Thumbnails SIZE=64"), ("Miniaturen groß", "Thumbnails SIZE=160"), ("Ansicht für diesen Ordner merken", "RememberView"), ("Gemerkte Ansicht vergessen", "ForgetView")] {
+        for (title, cmd) in [("Mehrfach-Umbenennen …", "BatchRename"), ("Ordner synchronisieren …", "Sync"), ("Duplikate finden …", "Duplicates"), ("Server (SFTP/FTP) …", "Server"), ("Metadaten (EXIF) …", "Metadata"), ("Bilder bearbeiten …", "Images"), ("Audio-Tags …", "AudioTags"), ("Ordner-Überwachung …", "Watch"), ("Fenster zusammensetzen …", "Compose"), ("Als Administrator ins Ziel kopieren", "Admin DO=copy"), ("Als Administrator ins Ziel verschieben", "Admin DO=move"), ("Als Administrator in den Papierkorb", "Admin DO=trash"), ("Auswählen nach …", "SelectBy"), ("Speicherplatz …", "SizeBrowser"), ("Terminal hier öffnen", "Terminal"), ("Zu Favoriten hinzufügen", "AddFavorite"), ("In den Datei-Stack legen", "AddToStack"), ("Kurzbefehle …", "Shortcuts"), ("Flache Ansicht", "Flat"), ("Miniaturen an/aus", "Thumbnails"), ("Miniaturen klein", "Thumbnails SIZE=64"), ("Miniaturen groß", "Thumbnails SIZE=160"), ("Ansicht für diesen Ordner merken", "RememberView"), ("Gemerkte Ansicht vergessen", "ForgetView")] {
             let i = NSMenuItem(title: title, action: #selector(layoutPicked(_:)), keyEquivalent: ""); i.target = self; i.representedObject = cmd; extraMenu.menu!.addItem(i)
         }
     }
@@ -63,6 +63,8 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
     }
     private let side = NSStackView(), info = NSTextField(wrappingLabelWithString: ""), jobLabel = NSTextField(wrappingLabelWithString: ""), jobBar = NSProgressIndicator(), stop = NSButton()
     let stack = EnStackView()
+    private let middle = NSStackView()
+    private var composer: EnComposeWindow?
     private let preview = QLPreviewView(frame: NSRect(x: 0, y: 0, width: 240, height: 200), style: .normal)!
     private let code = EnCodeView()
     private var roots: [EnNode] = []
@@ -113,6 +115,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         let m = layoutMenu.menu!, names = settings.layouts.keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         for n in names { add(n, "LoadLayout NAME=\"\(n)\"", to: m) }
         if !names.isEmpty { m.addItem(.separator()) }
+        add("Fenster zusammensetzen …", "Compose", to: m)
         add("Layout speichern …", "SaveLayout", to: m)
         if !names.isEmpty {
             let sub = NSMenu(), parent = NSMenuItem(title: "Layout löschen", action: nil, keyEquivalent: "")
@@ -160,7 +163,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         jobBar.isHidden = true; stop.isHidden = true
 
         stack.setUp(self)
-        let middle = NSStackView(views: [body, stack]); middle.orientation = .horizontal; middle.spacing = 0; middle.distribution = .fill; middle.alignment = .top
+        middle.setViews([body, stack], in: .leading); middle.orientation = .horizontal; middle.spacing = 0; middle.distribution = .fill; middle.alignment = .top
         body.setContentHuggingPriority(.init(1), for: .horizontal)
         let v = NSStackView(views: [toolbar, viewBar, middle, utility]); v.orientation = .vertical; v.spacing = 0; v.alignment = .leading
         v.distribution = .fill      // der Mittelteil nimmt allen Platz, Leisten und Werkzeugbereich behalten ihre Höhe
@@ -180,6 +183,10 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
     func apply() {
         buildToolbar(); buildTree(); buildViewBar(); utility.apply()
         viewBar.isHidden = !settings.showViewBar; utility.isHidden = !settings.showUtility; stack.isHidden = !settings.showStack; stack.update()
+        // Datei-Stack links oder rechts vom Rest
+        stack.width.constant = settings.arrange.stackWidth
+        let order: [NSView] = settings.arrange.stackLeft ? [stack, body] : [body, stack]
+        if middle.arrangedSubviews != order { middle.setViews(order, in: .leading) }
         viewBar.layer?.backgroundColor = settings.color("panel").cgColor; metaText.textColor = settings.color("panelText")
         preview.isHidden = !settings.showPreview; if !settings.showPreview { code.isHidden = true }; info.isHidden = settings.showMeta; metaBox.isHidden = !settings.showMeta
         side.layer?.backgroundColor = settings.color("panel").cgColor
@@ -243,13 +250,20 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
             } else { listers.addArrangedSubview(panes[i]) }
         }
         let shared = settings.showTree && !own, right = settings.showPreview || settings.showMeta
-        if shared { body.addArrangedSubview(treeScrolls[0]) }
+        let a = settings.arrange
+        var left: [(NSView, Double)] = [], rightSide: [(NSView, Double)] = []
+        if shared && !a.treeRight { left.append((treeScrolls[0], a.treeWidth)) }
+        if right { if a.sideLeft { left.insert((side, a.sideWidth), at: 0) } else { rightSide.append((side, a.sideWidth)) } }
+        if shared && a.treeRight { rightSide.insert((treeScrolls[0], a.treeWidth), at: 0) }
+        for (v, _) in left { body.addArrangedSubview(v) }
         body.addArrangedSubview(listers)
-        if right { body.addArrangedSubview(side) }
+        for (v, _) in rightSide { body.addArrangedSubview(v) }
         window.contentView?.layoutSubtreeIfNeeded()
-        let w = body.bounds.width, d = body.dividerThickness
-        if shared { body.setPosition(200, ofDividerAt: 0) }
-        if right { body.setPosition(w - 260 - d, ofDividerAt: shared ? 1 : 0) }
+        // Trennlinien von links nach rechts setzen; die Lister bekommen, was übrig bleibt
+        let d = Double(body.dividerThickness), taken = (left + rightSide).reduce(0) { $0 + $1.1 + d }
+        let widths = left.map { $0.1 } + [max(200, Double(body.bounds.width) - taken)] + rightSide.map { $0.1 }
+        var x = 0.0
+        for (n, part) in widths.dropLast().enumerated() { x += part; body.setPosition(CGFloat(x), ofDividerAt: n); x += d }
         body.layoutSubtreeIfNeeded()
         if settings.dual { listers.setPosition(((settings.vertical ? listers.bounds.height : listers.bounds.width) - listers.dividerThickness) / 2, ofDividerAt: 0) }
         listers.layoutSubtreeIfNeeded()
@@ -419,6 +433,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
                     self?.message(error ?? "Als Administrator erledigt")
                 }
             } catch { message(error.localizedDescription) }
+        case "Compose": if composer == nil { composer = EnComposeWindow(self) }; composer?.show()
         case "Watch": openTool(EnWatchWindow(self))
         case "Shortcuts": openTool(EnShortcutWindow(self))
         case "Shortcut":
@@ -687,7 +702,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         ("Ansicht für diesen Ordner merken", "RememberView", "m", [.command, .shift]), ("Lister tauschen", "Swap", "s", [.command, .option]), ("Im anderen Lister zeigen", "Duplicate", "o", [.command, .option]),
         ("Mehrfach-Umbenennen …", "BatchRename", "r", [.command, .shift]), ("Ordner synchronisieren …", "Sync", "a", [.command, .shift]),
         ("Duplikate finden …", "Duplicates", "d", [.command, .shift]), ("Server (SFTP/FTP) …", "Server", "k", .command), ("Metadaten (EXIF) …", "Metadata", "m", [.command, .control]), ("Auswählen nach …", "SelectBy", "a", [.command, .control]),
-        ("Speicherplatz …", "SizeBrowser", "g", [.command, .control]), ("Terminal hier öffnen", "Terminal", "t", [.command, .control]), ("Kurzbefehle …", "Shortcuts", "k", [.command, .control]), ("In den Datei-Stack legen", "AddToStack", "b", [.command, .control]), ("Bilder bearbeiten …", "Images", "e", [.command, .control]), ("Audio-Tags …", "AudioTags", "y", [.command, .control]), ("Ordner-Überwachung …", "Watch", "o", [.command, .control]), ("Neues Fenster", "NewWindow", "n", .command), ("Layout speichern …", "SaveLayout", "s", [.command, .shift]),
+        ("Speicherplatz …", "SizeBrowser", "g", [.command, .control]), ("Terminal hier öffnen", "Terminal", "t", [.command, .control]), ("Kurzbefehle …", "Shortcuts", "k", [.command, .control]), ("In den Datei-Stack legen", "AddToStack", "b", [.command, .control]), ("Bilder bearbeiten …", "Images", "e", [.command, .control]), ("Audio-Tags …", "AudioTags", "y", [.command, .control]), ("Ordner-Überwachung …", "Watch", "o", [.command, .control]), ("Fenster zusammensetzen …", "Compose", "j", [.command, .control]), ("Neues Fenster", "NewWindow", "n", .command), ("Layout speichern …", "SaveLayout", "s", [.command, .shift]),
         ("Aufträge anzeigen", "Queue", "j", .command), ("Pause / Fortsetzen", "PauseJobs", "p", [.command, .option]), ("Auftrag abbrechen", "CancelJob", ".", .command),
         ("Anpassen …", "Customize", ",", .command)]
     @objc func menuCommand(_ m: NSMenuItem) { if let c = m.representedObject as? String { run(c) } }

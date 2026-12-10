@@ -105,6 +105,7 @@ final class EnStackView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private let empty = EnStackDropArea()
     private let handle = EnStackHandle(labelWithString: "⠿  Ganzen Stapel ziehen")
     private var buttons: [NSButton] = []
+    private(set) var width: NSLayoutConstraint!
 
     func setUp(_ c: EnController) {
         owner = c; wantsLayer = true
@@ -138,7 +139,8 @@ final class EnStackView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         actions.orientation = .vertical; actions.spacing = 4
 
         for v in [head, sc, empty, handle, actions] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
-        var rules = [widthAnchor.constraint(equalToConstant: 320),
+        width = widthAnchor.constraint(equalToConstant: 320)
+        var rules: [NSLayoutConstraint] = [width,
             head.topAnchor.constraint(equalTo: topAnchor, constant: 10),
             sc.topAnchor.constraint(equalTo: head.bottomAnchor, constant: 10), sc.bottomAnchor.constraint(equalTo: handle.topAnchor, constant: -10),
             empty.topAnchor.constraint(equalTo: sc.topAnchor), empty.bottomAnchor.constraint(equalTo: sc.bottomAnchor),

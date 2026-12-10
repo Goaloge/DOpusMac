@@ -21,6 +21,8 @@ struct EnLayout: Codable, Equatable {
     var iconView = [false, false]
     var tabs: [[String]] = [["~"], ["~/Downloads"]]
     var frame: [Double] = []          // x, y, Breite, Höhe
+    // Später dazugekommen: fehlt es in einem alten Layout, bleibt es, wie es gerade ist
+    var showStack: Bool? = true, arrange: EnArrange? = EnArrange()
 }
 
 struct EnSettings: Codable, Equatable {
@@ -51,6 +53,7 @@ struct EnSettings: Codable, Equatable {
     var showUtility = false
     var utilityTab = 0
     var showStack = true
+    var arrange = EnArrange()
     var fontSize = 13.0
     var iconSize = 20.0
     var favorites = ["~", "~/Desktop", "~/Documents", "~/Downloads", "/Applications"]
@@ -83,7 +86,7 @@ struct EnSettings: Codable, Equatable {
         iconSize = v(.iconSize, s.iconSize); favorites = v(.favorites, s.favorites); tabs = v(.tabs, s.tabs)
         showViewBar = v(.showViewBar, s.showViewBar); showPathButtons = v(.showPathButtons, s.showPathButtons); dualTree = v(.dualTree, s.dualTree)
         showMeta = v(.showMeta, s.showMeta); showUtility = v(.showUtility, s.showUtility); utilityTab = v(.utilityTab, s.utilityTab)
-        showStack = v(.showStack, s.showStack)
+        showStack = v(.showStack, s.showStack); arrange = v(.arrange, s.arrange).checked
         layouts = v(.layouts, s.layouts)
         contextMenu = v(.contextMenu, s.contextMenu); userMenu = v(.userMenu, s.userMenu); keys = v(.keys, s.keys); scripts = v(.scripts, s.scripts)
         servers = v(.servers, s.servers)
@@ -96,10 +99,11 @@ struct EnSettings: Codable, Equatable {
 
     var layout: EnLayout {
         get { EnLayout(showTree: showTree, dualTree: dualTree, dual: dual, vertical: vertical, showPreview: showPreview, showMeta: showMeta,
-                       showUtility: showUtility, utilityTab: utilityTab, iconView: iconView, tabs: tabs, frame: []) }
+                       showUtility: showUtility, utilityTab: utilityTab, iconView: iconView, tabs: tabs, frame: [], showStack: showStack, arrange: arrange) }
         set {
             showTree = newValue.showTree; dualTree = newValue.dualTree; dual = newValue.dual; vertical = newValue.vertical
             showPreview = newValue.showPreview; showMeta = newValue.showMeta; showUtility = newValue.showUtility; utilityTab = newValue.utilityTab
+            showStack = newValue.showStack ?? showStack; arrange = newValue.arrange?.checked ?? arrange
             if newValue.iconView.count == 2 { iconView = newValue.iconView }
             if newValue.tabs.count == 2 && !newValue.tabs.contains(where: { $0.isEmpty }) { tabs = newValue.tabs }
         }
@@ -140,7 +144,7 @@ struct EnCommand: Equatable {
     var args: [String: String] = [:]
     var flags: Set<String> = []
     static let all = ["Back", "Forward", "Up", "Go", "Reload", "Copy", "Move", "MakeDir", "Rename", "Delete", "Undo", "Zip", "Open", "Reveal",
-        "CopyPath", "NewTab", "CloseTab", "ToggleTree", "TogglePreview", "ToggleDual", "ToggleVertical", "ToggleView", "ToggleHidden", "ToggleDualTree", "Flat", "RememberView", "ForgetView", "Label", "Thumbnails", "ToggleMeta", "ToggleUtility", "Queue", "PauseJobs", "CancelJob", "CancelAllJobs", "Search", "Swap", "Duplicate", "BatchRename", "Sync", "Duplicates", "NewWindow", "SaveLayout", "LoadLayout", "DeleteLayout", "Customize", "Retro", "Run", "Script", "Server", "Metadata", "SelectBy", "SizeBrowser", "Terminal", "AddFavorite", "RemoveFavorite", "Shortcuts", "Shortcut", "AddToStack", "Images", "AudioTags", "Watch", "Admin"]
+        "CopyPath", "NewTab", "CloseTab", "ToggleTree", "TogglePreview", "ToggleDual", "ToggleVertical", "ToggleView", "ToggleHidden", "ToggleDualTree", "Flat", "RememberView", "ForgetView", "Label", "Thumbnails", "ToggleMeta", "ToggleUtility", "Queue", "PauseJobs", "CancelJob", "CancelAllJobs", "Search", "Swap", "Duplicate", "BatchRename", "Sync", "Duplicates", "NewWindow", "SaveLayout", "LoadLayout", "DeleteLayout", "Customize", "Retro", "Run", "Script", "Server", "Metadata", "SelectBy", "SizeBrowser", "Terminal", "AddFavorite", "RemoveFavorite", "Shortcuts", "Shortcut", "AddToStack", "Images", "AudioTags", "Watch", "Admin", "Compose"]
     init?(_ text: String) {
         var tokens: [String] = [], cur = "", quoted = false, has = false
         for ch in text {

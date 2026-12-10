@@ -946,6 +946,20 @@ if args.contains("--selftest") {
         check("EN Admin überschreibt nicht", (try? EnAdmin.command(.copy, [f], to: td.appendingPathComponent("z"))) == nil)
         try? fm.removeItem(at: td)
     }
+    do {
+        var s = EnSettings(); s.arrange.stackLeft = true; s.arrange.stackWidth = 444; s.showStack = false
+        let l = s.layout
+        var t = EnSettings(); t.layout = l
+        check("EN Anordnung im Layout", t.arrange.stackLeft && t.arrange.stackWidth == 444 && !t.showStack)
+        // Ein Layout von früher kennt die neuen Angaben nicht: es lädt trotzdem und lässt sie stehen
+        var obj = try! JSONSerialization.jsonObject(with: JSONEncoder().encode(l)) as! [String: Any]
+        obj["arrange"] = nil; obj["showStack"] = nil
+        let old = try? JSONDecoder().decode(EnLayout.self, from: JSONSerialization.data(withJSONObject: obj))
+        if let old = old { s.layout = old }
+        check("EN altes Layout bleibt ladbar", old != nil && s.arrange.stackWidth == 444 && !s.showStack)
+        check("EN Anordnung Grenzen", EnArrange(treeWidth: 9999, stackWidth: 1).checked.treeWidth == 500 && EnArrange(stackWidth: 1).checked.stackWidth == 240)
+        check("EN gemeinsame Einstellungen neutral", s.shared == EnSettings().shared || s.shared.arrange == EnArrange())
+    }
     check("EN neue Befehle", ["ToggleMeta", "ToggleUtility", "ToggleDualTree", "Swap", "Duplicate", "Search"].allSatisfy { EnCommand($0) != nil })
     try? en_efm.removeItem(at: en_ed)
     print(fails == 0 ? "ALLE OK" : "\(fails) FEHLER"); exit(fails == 0 ? 0 : 1)
