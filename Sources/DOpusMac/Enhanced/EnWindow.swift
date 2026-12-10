@@ -427,7 +427,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
             if var v = p.folderView { v.icons.toggle(); setFolderView(v, p.url.path) } else { settings.iconView[source].toggle(); save() }
             p.apply(); p.read()
         case "Flat": p.flat.toggle(); p.read(); buildViewBar()
-        case "RememberView": setFolderView(p.currentView, p.url.path); message("Ansicht für „\(p.url.lastPathComponent)“ gemerkt")
+        case "RememberView": setFolderView(p.currentView, p.url.path); do { let t = "Ansicht für „\(p.url.lastPathComponent)“ gemerkt"; jobLabel.stringValue = t; utility?.add(t) }
         case "ForgetView": setFolderView(nil, p.url.path); panes.forEach { $0.apply(); $0.read() }
         case "Thumbnails":
             // SIZE=n setzt die Größe, sonst an/aus
