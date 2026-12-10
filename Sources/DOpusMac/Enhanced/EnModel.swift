@@ -13,6 +13,16 @@ struct EnButton: Codable, Equatable {
     static let separator = EnButton("", "", "-")
 }
 
+/// Der Teil der Einstellungen, der zu einem Fenster gehört und als Layout gespeichert wird.
+struct EnLayout: Codable, Equatable {
+    var showTree = true, dualTree = false, dual = true, vertical = false
+    var showPreview = true, showMeta = false, showUtility = false
+    var utilityTab = 0
+    var iconView = [false, false]
+    var tabs: [[String]] = [["~"], ["~/Downloads"]]
+    var frame: [Double] = []          // x, y, Breite, Höhe
+}
+
 struct EnSettings: Codable, Equatable {
     var buttons: [EnButton] = EnSettings.defaultButtons
     var colors: [String: String] = EnSettings.themes[0].1
@@ -25,6 +35,7 @@ struct EnSettings: Codable, Equatable {
     var iconView = [false, false] // je Lister: Symbole statt Details
     var columns = ["size", "date"]
     var showHidden = false
+    var layouts: [String: EnLayout] = [:]
     var showViewBar = true
     var showPathButtons = true
     var dualTree = false          // je Lister ein eigener Ordnerbaum
@@ -63,10 +74,24 @@ struct EnSettings: Codable, Equatable {
         iconSize = v(.iconSize, s.iconSize); favorites = v(.favorites, s.favorites); tabs = v(.tabs, s.tabs)
         showViewBar = v(.showViewBar, s.showViewBar); showPathButtons = v(.showPathButtons, s.showPathButtons); dualTree = v(.dualTree, s.dualTree)
         showMeta = v(.showMeta, s.showMeta); showUtility = v(.showUtility, s.showUtility); utilityTab = v(.utilityTab, s.utilityTab)
+        layouts = v(.layouts, s.layouts)
         if iconView.count != 2 { iconView = s.iconView }
         if tabs.count != 2 || tabs.contains(where: { $0.isEmpty }) { tabs = s.tabs }
         fontSize = min(24, max(9, fontSize)); iconSize = min(48, max(14, iconSize))
     }
+
+    var layout: EnLayout {
+        get { EnLayout(showTree: showTree, dualTree: dualTree, dual: dual, vertical: vertical, showPreview: showPreview, showMeta: showMeta,
+                       showUtility: showUtility, utilityTab: utilityTab, iconView: iconView, tabs: tabs, frame: []) }
+        set {
+            showTree = newValue.showTree; dualTree = newValue.dualTree; dual = newValue.dual; vertical = newValue.vertical
+            showPreview = newValue.showPreview; showMeta = newValue.showMeta; showUtility = newValue.showUtility; utilityTab = newValue.utilityTab
+            if newValue.iconView.count == 2 { iconView = newValue.iconView }
+            if newValue.tabs.count == 2 && !newValue.tabs.contains(where: { $0.isEmpty }) { tabs = newValue.tabs }
+        }
+    }
+    /// Alles, was für alle Fenster gemeinsam gilt (Knöpfe, Farben, Favoriten, Layouts …)
+    var shared: EnSettings { var s = self; s.layout = EnLayout(); return s }
 
     func color(_ k: String) -> NSColor { NSColor(hex: colors[k] ?? EnSettings.themes[0].1[k] ?? "#000000") }
 }
@@ -101,7 +126,7 @@ struct EnCommand: Equatable {
     var args: [String: String] = [:]
     var flags: Set<String> = []
     static let all = ["Back", "Forward", "Up", "Go", "Reload", "Copy", "Move", "MakeDir", "Rename", "Delete", "Undo", "Zip", "Open", "Reveal",
-        "CopyPath", "NewTab", "CloseTab", "ToggleTree", "TogglePreview", "ToggleDual", "ToggleVertical", "ToggleView", "ToggleHidden", "ToggleDualTree", "ToggleMeta", "ToggleUtility", "Search", "Swap", "Duplicate", "Customize", "Retro", "Run"]
+        "CopyPath", "NewTab", "CloseTab", "ToggleTree", "TogglePreview", "ToggleDual", "ToggleVertical", "ToggleView", "ToggleHidden", "ToggleDualTree", "ToggleMeta", "ToggleUtility", "Search", "Swap", "Duplicate", "NewWindow", "SaveLayout", "LoadLayout", "DeleteLayout", "Customize", "Retro", "Run"]
     init?(_ text: String) {
         var tokens: [String] = [], cur = "", quoted = false, has = false
         for ch in text {

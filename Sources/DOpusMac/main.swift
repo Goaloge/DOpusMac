@@ -534,6 +534,12 @@ if args.contains("--selftest") {
     check("EN Metadaten", EnMeta.rows(en_ef).contains { $0.0 == "Größe" })
     try? EnMeta.setTags(["Rot"], en_ef)
     check("EN Tags", EnMeta.tags(en_ef) == ["Rot"])
+    var enL_l = EnSettings(); enL_l.vertical = true; enL_l.tabs = [["/a", "/b"], ["/c"]]
+    var enL_lm = EnSettings(); enL_lm.layout = enL_l.layout
+    check("EN Layout übernehmen", enL_lm.vertical && enL_lm.tabs == enL_l.tabs && enL_lm.shared == enL_l.shared)
+    var enL_n = EnSettings(); enL_n.layouts["Büro 1"] = enL_l.layout
+    check("EN Layout speichern", (try? JSONDecoder().decode(EnSettings.self, from: JSONEncoder().encode(enL_n)))?.layouts["Büro 1"] == enL_l.layout)
+    check("EN Layout-Befehl", EnCommand("LoadLayout NAME=\"Büro 1\"")?.args["NAME"] == "Büro 1")
     check("EN neue Befehle", ["ToggleMeta", "ToggleUtility", "ToggleDualTree", "Swap", "Duplicate", "Search"].allSatisfy { EnCommand($0) != nil })
     try? en_efm.removeItem(at: en_ed)
     print(fails == 0 ? "ALLE OK" : "\(fails) FEHLER"); exit(fails == 0 ? 0 : 1)

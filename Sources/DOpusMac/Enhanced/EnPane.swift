@@ -134,6 +134,12 @@ final class EnPane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSCollec
         table.selectRowIndexes(marked, byExtendingSelection: false)      // Spaltenumbau darf die Markierung nicht verlieren
     }
 
+    /// Tabs aus den Einstellungen neu laden (Layoutwechsel).
+    func loadTabs() {
+        tabs = s.tabs[side].map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
+        tab = 0; back = []; forward = []; filter.stringValue = ""
+    }
+
     private var fittedWidth: CGFloat = 0
     /// Namensspalte füllt den Rest; nur bei geänderter Breite, damit eigene Spaltenbreiten sonst bleiben.
     override func layout() {

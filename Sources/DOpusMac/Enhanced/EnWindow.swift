@@ -20,7 +20,8 @@ final class EnNode {
 }
 
 final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutlineViewDelegate, NSMenuItemValidation {
-    static var shared: EnController?
+    static var all: [EnController] = []
+    static var active: EnController? { all.first { $0.window.isKeyWindow } }
     var settings: EnSettings
     let window: NSWindow
     private(set) var panes: [EnPane] = []
@@ -37,18 +38,61 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
     private let side = NSStackView(), info = NSTextField(wrappingLabelWithString: ""), jobLabel = NSTextField(wrappingLabelWithString: ""), jobBar = NSProgressIndicator(), stop = NSButton()
     private let preview = QLPreviewView(frame: NSRect(x: 0, y: 0, width: 240, height: 200), style: .normal)!
     private var roots: [EnNode] = []
-    private var history: [[(from: URL, to: URL)]] = []
-    private var running = 0, cancel = false
+    private static var history: [[(from: URL, to: URL)]] = []      // gilt für alle Fenster
+    private static var running = 0
+    private var cancel = false
+    private var history: [[(from: URL, to: URL)]] { get { EnController.history } set { EnController.history = newValue } }
+    private var running: Int { get { EnController.running } set { EnController.running = newValue } }
+    private let layoutMenu = NSPopUpButton(frame: .zero, pullsDown: true)
     var customize: EnCustomize?
 
     /// Öffnet (oder holt nach vorn) das Enhanced-Fenster.
     static func show() {
-        let c = shared ?? EnController()
-        shared = c
-        let first = !c.window.isVisible
-        c.window.makeKeyAndOrderFront(nil)
-        if first { c.layoutParts(); c.markSource() }      // Teilerpositionen erst mit sichtbarem Fenster gültig
+        if let c = all.last { c.window.makeKeyAndOrderFront(nil); return }
+        open(EnController())
     }
+    static func open(_ c: EnController, frame: [Double] = []) {
+        all.append(c)
+        if frame.count == 4 { c.window.setFrame(NSRect(x: frame[0], y: frame[1], width: frame[2], height: frame[3]), display: false) }
+        c.window.makeKeyAndOrderFront(nil)
+        c.layoutParts(); c.markSource()      // Teilerpositionen erst mit sichtbarem Fenster gültig
+    }
+    func windowWillClose(_ n: Notification) {
+        customize?.window.close()
+        DispatchQueue.main.async { EnController.all.removeAll { $0 === self } }
+    }
+
+    private var frameList: [Double] { let f = window.frame; return [f.minX, f.minY, f.width, f.height].map(Double.init) }
+    private func loadLayout(_ name: String) {
+        guard let l = settings.layouts[name] else { message("Layout nicht gefunden: \(name)"); return }
+        settings.layout = l
+        if l.frame.count == 4 {
+            let r = NSRect(x: l.frame[0], y: l.frame[1], width: l.frame[2], height: l.frame[3])
+            if NSScreen.screens.contains(where: { $0.visibleFrame.intersects(r) }) { window.setFrame(r, display: true) }   // nicht außerhalb aller Bildschirme
+        }
+        if !settings.dual { source = 0 }
+        panes.forEach { $0.loadTabs() }
+        window.title = "DOpusMac Enhanced — \(name)"
+        save(); apply()
+    }
+    private func buildLayoutMenu() {
+        layoutMenu.removeAllItems()
+        layoutMenu.addItem(withTitle: "Layouts")
+        func add(_ title: String, _ cmd: String, to menu: NSMenu) {
+            let i = NSMenuItem(title: title, action: #selector(layoutPicked(_:)), keyEquivalent: ""); i.target = self; i.representedObject = cmd; menu.addItem(i)
+        }
+        let m = layoutMenu.menu!, names = settings.layouts.keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        for n in names { add(n, "LoadLayout NAME=\"\(n)\"", to: m) }
+        if !names.isEmpty { m.addItem(.separator()) }
+        add("Layout speichern …", "SaveLayout", to: m)
+        if !names.isEmpty {
+            let sub = NSMenu(), parent = NSMenuItem(title: "Layout löschen", action: nil, keyEquivalent: "")
+            for n in names { add(n, "DeleteLayout NAME=\"\(n)\"", to: sub) }
+            parent.submenu = sub; m.addItem(parent)
+        }
+    }
+    @objc private func layoutPicked(_ i: NSMenuItem) { if let c = i.representedObject as? String { run(c) } }
+    @objc private func newWindowClicked() { run("NewWindow") }
 
     init(settings: EnSettings? = nil) {
         self.settings = settings ?? EnStore.load() ?? EnSettings()
@@ -128,6 +172,10 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
             viewBar.addArrangedSubview(b)
         }
         viewBar.addArrangedSubview(NSView())
+        buildLayoutMenu(); viewBar.addArrangedSubview(layoutMenu)
+        let n = NSButton(title: "Neues Fenster", target: self, action: #selector(newWindowClicked)); n.bezelStyle = .recessed
+        n.image = NSImage(systemSymbolName: "macwindow.badge.plus", accessibilityDescription: nil); n.imagePosition = .imageLeading
+        viewBar.addArrangedSubview(n)
     }
     @objc private func viewToggled(_ b: NSButton) { run(b.identifier!.rawValue) }
     @objc private func saveTags() {
@@ -247,7 +295,14 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
             info.stringValue = "\(i.name)\n\(i.kind)\n\(i.isDir ? "" : ByteCountFormatter.string(fromByteCount: Int64(i.size), countStyle: .file) + "\n")\(EnPane.df.string(from: i.date))"
         } else { info.stringValue = sel.isEmpty ? "" : "\(sel.count) Objekte" }
     }
-    func save() { do { try EnStore.save(settings) } catch { message("Einstellungen nicht gespeichert: \(error.localizedDescription)") } }
+    func save() {
+        do { try EnStore.save(settings) } catch { message("Einstellungen nicht gespeichert: \(error.localizedDescription)") }
+        // Gemeinsames (Knöpfe, Farben, Layouts …) in die anderen Fenster übernehmen, deren Aufbau bleibt
+        for c in EnController.all where c !== self && c.settings.shared != settings.shared {
+            let own = c.settings.layout
+            c.settings = settings; c.settings.layout = own; c.apply()
+        }
+    }
     /// Meldungen landen im Protokoll; ohne sichtbaren Bereich dafür als Fenster.
     func message(_ text: String) {
         jobLabel.stringValue = text; utility?.add(text)
@@ -329,7 +384,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         case "CopyPath":
             NSPasteboard.general.clearContents(); NSPasteboard.general.setString((sel.isEmpty ? [p.url] : sel).map { $0.path }.joined(separator: "\n"), forType: .string)
         case "NewTab": p.newTab()
-        case "CloseTab": p.closeTab()
+        case "CloseTab": if p.tabs.count > 1 { p.closeTab() } else { window.performClose(nil) }
         case "ToggleTree": toggle(\.showTree)
         case "TogglePreview": toggle(\.showPreview)
         case "ToggleDual": toggle(\.dual)
@@ -349,6 +404,18 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
             guard settings.dual else { return }
             let a = panes[0].url, b = panes[1].url
             panes[0].go(b); panes[1].go(a)
+        case "NewWindow":
+            let n = EnController(settings: settings)
+            var f = frameList; f[0] += 30; f[1] -= 30
+            EnController.open(n, frame: f)
+        case "SaveLayout":
+            guard let name = (c.args["NAME"] ?? ask("Name des Layouts", "Mein Layout"))?.trimmingCharacters(in: .whitespaces), !name.isEmpty else { return }
+            if name.contains("\"") { alert("Der Name darf keine Anführungszeichen enthalten"); return }
+            var l = settings.layout; l.frame = frameList
+            settings.layouts[name] = l; save(); buildViewBar()
+            window.title = "DOpusMac Enhanced — \(name)"; message("Layout gespeichert: \(name)")
+        case "LoadLayout": if let n = c.args["NAME"] { loadLayout(n) } else { alert("LoadLayout braucht NAME=\"…\"") }
+        case "DeleteLayout": if let n = c.args["NAME"] { settings.layouts[n] = nil; save(); buildViewBar(); message("Layout gelöscht: \(n)") }
         case "Customize": if customize == nil { customize = EnCustomize(self) }; customize?.show()
         case "Retro": (NSApp.delegate as? AppDelegate)?.window.makeKeyAndOrderFront(nil)
         case "Run":
@@ -418,6 +485,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         ("Metadaten", "ToggleMeta", "\u{F70C}", []), ("Werkzeugbereich", "ToggleUtility", "u", [.command, .option]), ("Suchen …", "Search", "f", .command), ("Zwei Lister", "ToggleDual", "d", [.command, .option]),
         ("Lister übereinander", "ToggleVertical", "v", [.command, .option]), ("Symbole/Details", "ToggleView", "i", [.command, .option]),
         ("Versteckte Dateien", "ToggleHidden", ".", [.command, .shift]), ("Lister tauschen", "Swap", "s", [.command, .option]), ("Im anderen Lister zeigen", "Duplicate", "o", [.command, .option]),
+        ("Neues Fenster", "NewWindow", "n", .command), ("Layout speichern …", "SaveLayout", "s", [.command, .shift]),
         ("Anpassen …", "Customize", ",", .command)]
     @objc func menuCommand(_ m: NSMenuItem) { if let c = m.representedObject as? String { run(c) } }
     func validateMenuItem(_ m: NSMenuItem) -> Bool { window.isKeyWindow }
@@ -436,9 +504,9 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
 
 extension AppDelegate: NSMenuItemValidation {
     @objc func openEnhanced() { EnController.show() }
-    @objc func enhancedCommand(_ m: NSMenuItem) { EnController.shared?.menuCommand(m) }
+    @objc func enhancedCommand(_ m: NSMenuItem) { EnController.active?.menuCommand(m) }
     func validateMenuItem(_ m: NSMenuItem) -> Bool {
         // Befehle gelten nur im Enhanced-Fenster, damit sie dem Retro-Fenster keine Tasten wegnehmen
-        m.action == #selector(enhancedCommand(_:)) ? EnController.shared?.window.isKeyWindow == true : true
+        m.action == #selector(enhancedCommand(_:)) ? EnController.active != nil : true
     }
 }

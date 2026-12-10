@@ -42,6 +42,8 @@ Der Stand ist ein **funktionsfähiger Prototyp (Version 0.1.0)**: Das Hauptfenst
 
 ## Enhanced-Modus (Entwurf, erste Etappe)
 
+Es lassen sich mehrere Fenster öffnen (Cmd+N); der Fensteraufbau samt Tabs und Größe kann als benanntes Layout gespeichert (Cmd+Shift+S) und über das Menü „Layouts“ oder einen Knopf (`LoadLayout NAME="…"`) geladen werden.
+
 Umschaltbar sind Baum (gemeinsam oder je Lister), ein oder zwei Lister, übereinander, Vorschau (F7), Metadaten mit Tags (F9) und der untere Bereich mit Suche, Protokoll und Rückgängig-Liste. Neuer Ordner liegt auf Cmd+Shift+N.
 
 Ein zweites, modernes Fenster neben dem Retro-Programm: Menü **Enhanced → Enhanced-Fenster öffnen** (Cmd+E) oder Knopf **Enhanced** in der Konfiguration. Zwei Lister mit Tabs, Ordnerbaum, Vorschau, Filter, Details oder Symbole, Drag-and-drop mit dem Finder, Kopieren/Verschieben im Hintergrund, Rückgängig für Verschieben und Umbenennen. Unter **Anpassen** lassen sich Knöpfe (Befehl, eigenes Icon, Farbe), Farbthemen, Ansicht und Favoriten ändern sowie die Einstellungen exportieren. Befehle: `Copy`, `Move`, `Go PATH=…`, `Run CMD="…"` u. a.
