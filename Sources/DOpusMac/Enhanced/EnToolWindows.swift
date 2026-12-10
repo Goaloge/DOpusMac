@@ -44,7 +44,7 @@ class EnToolWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTableVi
         }
     }
     func confirm(_ text: String, _ info: String, _ ok: String) -> Bool {
-        let a = NSAlert(); a.messageText = text; a.informativeText = info; a.addButton(withTitle: "Abbrechen"); a.addButton(withTitle: ok)
+        let a = NSAlert(); a.messageText = text; a.informativeText = info; a.addCancel(); a.addButton(withTitle: ok)
         return a.runModal() == .alertSecondButtonReturn
     }
     func cell(_ text: String, _ color: NSColor = .labelColor) -> NSView {

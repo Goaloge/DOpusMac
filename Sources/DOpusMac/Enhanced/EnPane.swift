@@ -261,6 +261,7 @@ final class EnPane: NSView, NSMenuDelegate, NSTableViewDataSource, NSTableViewDe
         table.selectRowIndexes(idx, byExtendingSelection: false)
         grid.selectionIndexPaths = Set(idx.map { IndexPath(item: $0, section: 0) })
         updateStatus()
+        owner?.updateMeta(self)
     }
 
     var selectedIndexes: IndexSet {

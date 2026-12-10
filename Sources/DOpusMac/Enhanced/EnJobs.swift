@@ -126,6 +126,7 @@ enum EnConflictDialog {
         pair.frame = NSRect(x: 0, y: 0, width: 416, height: 170); a.accessoryView = pair
         let choices: [(String, Choice)] = [("Beide behalten", .keepBoth), ("Ersetzen", .replace), ("Nur wenn neuer", .newer), ("Überspringen", .skip), ("Abbrechen", .cancel)]
         choices.forEach { a.addButton(withTitle: $0.0) }
+        a.buttons.last?.keyEquivalent = "\u{1b}"
         a.showsSuppressionButton = true; a.suppressionButton?.title = "Für alle weiteren"
         let i = a.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
         return (choices.indices.contains(i) ? choices[i].1 : .cancel, a.suppressionButton?.state == .on)

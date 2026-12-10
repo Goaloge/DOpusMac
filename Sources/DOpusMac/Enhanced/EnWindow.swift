@@ -316,14 +316,18 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         settings.tabs[p.side] = p.tabs.map { (EnArchive.persistable($0).path as NSString).abbreviatingWithTildeInPath }
         save()
     }
+    /// Auch nach dem Neueinlesen, sonst bleibt nach Umbenennen oder Löschen der alte Eintrag stehen. Die Meldung darunter bleibt.
+    func updateMeta(_ p: EnPane) {
+        guard panes.count == 2, p.side == source, settings.showMeta else { return }
+        let sel = p.selection
+        metaURL = sel.count == 1 ? sel[0].url : nil
+        metaText.stringValue = metaURL.map { EnMeta.rows($0).map { "\($0.0): \($0.1)" }.joined(separator: "\n") } ?? (sel.isEmpty ? "Nichts markiert" : "\(sel.count) Objekte")
+        if tagField.currentEditor() == nil { tagField.isHidden = metaURL == nil; tagField.stringValue = metaURL.map { EnMeta.tags($0).joined(separator: ", ") } ?? "" }
+    }
     func selectionChanged(_ p: EnPane) {
         guard panes.count == 2, p.side == source, settings.showPreview || settings.showMeta else { return }
         let sel = p.selection
-        if settings.showMeta {
-            metaURL = sel.count == 1 ? sel[0].url : nil
-            metaText.stringValue = metaURL.map { EnMeta.rows($0).map { "\($0.0): \($0.1)" }.joined(separator: "\n") } ?? (sel.isEmpty ? "Nichts markiert" : "\(sel.count) Objekte")
-            tagField.isHidden = metaURL == nil; tagField.stringValue = metaURL.map { EnMeta.tags($0).joined(separator: ", ") } ?? ""
-        }
+        updateMeta(p)
         if settings.showPreview { preview.previewItem = sel.count == 1 && !sel[0].isDir ? sel[0].url as NSURL : nil }
         if sel.count == 1 {
             let i = sel[0]
@@ -348,7 +352,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
     private func ask(_ title: String, _ value: String) -> String? {
         let a = NSAlert(); a.messageText = title
         let f = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24)); f.stringValue = value; a.accessoryView = f
-        a.addButton(withTitle: "OK"); a.addButton(withTitle: "Abbrechen"); a.window.initialFirstResponder = f
+        a.addButton(withTitle: "OK"); a.addCancel(); a.window.initialFirstResponder = f
         return a.runModal() == .alertFirstButtonReturn ? f.stringValue : nil
     }
     private func validName(_ n: String?) -> String? {
@@ -416,7 +420,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         case "Delete":
             guard need() else { return }
             let a = NSAlert(); a.messageText = sel.count == 1 ? "„\(sel[0].lastPathComponent)“ in den Papierkorb legen?" : "\(sel.count) Objekte in den Papierkorb legen?"
-            a.addButton(withTitle: "In den Papierkorb"); a.addButton(withTitle: "Abbrechen")
+            a.addButton(withTitle: "In den Papierkorb"); a.addCancel()
             if a.runModal() == .alertFirstButtonReturn { finish(EnOps.trash(sel)) }
         case "Undo":
             guard running == 0, let last = history.popLast() else { message(running > 0 ? "Erst die laufende Aktion abwarten" : "Nichts rückgängig zu machen"); return }

@@ -124,7 +124,7 @@ final class EnServerWindow: EnToolWindow {
     private func ask(_ title: String, _ value: String) -> String? {
         let a = NSAlert(); a.messageText = title
         let f = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 24)); f.stringValue = value; a.accessoryView = f
-        a.addButton(withTitle: "OK"); a.addButton(withTitle: "Abbrechen"); a.window.initialFirstResponder = f
+        a.addButton(withTitle: "OK"); a.addCancel(); a.window.initialFirstResponder = f
         guard a.runModal() == .alertFirstButtonReturn, EnRemote.safeName(f.stringValue) else { return nil }
         return f.stringValue
     }

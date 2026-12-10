@@ -283,14 +283,14 @@ final class EnCustomize: NSObject, NSTableViewDataSource, NSTableViewDelegate, N
         if !runs.isEmpty {
             let a = NSAlert(); a.messageText = "Die Datei enthält Einträge, die Shell-Befehle ausführen"
             a.informativeText = runs.joined(separator: "\n")
-            a.addButton(withTitle: "Abbrechen"); a.addButton(withTitle: "Trotzdem importieren")
+            a.addCancel(); a.addButton(withTitle: "Trotzdem importieren")
             if a.runModal() != .alertSecondButtonReturn { return }
         }
         c.settings = s; commit(); sync()
     }
     @objc private func reveal() { c.save(); NSWorkspace.shared.activateFileViewerSelecting([EnStore.file]) }
     @objc private func reset() {
-        let a = NSAlert(); a.messageText = "Alle Enhanced-Einstellungen zurücksetzen?"; a.addButton(withTitle: "Abbrechen"); a.addButton(withTitle: "Zurücksetzen")
+        let a = NSAlert(); a.messageText = "Alle Enhanced-Einstellungen zurücksetzen?"; a.addCancel(); a.addButton(withTitle: "Zurücksetzen")
         if a.runModal() == .alertSecondButtonReturn { c.settings = EnSettings(); commit(); sync() }
     }
 

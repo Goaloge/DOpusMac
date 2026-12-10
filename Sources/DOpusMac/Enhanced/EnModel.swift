@@ -176,3 +176,8 @@ extension NSColor {
         return String(format: "#%02X%02X%02X", Int((c.redComponent * 255).rounded()), Int((c.greenComponent * 255).rounded()), Int((c.blueComponent * 255).rounded()))
     }
 }
+
+extension NSAlert {
+    /// „Abbrechen“, das auch auf Esc reagiert (von selbst tut das nur ein Knopf namens „Cancel“).
+    func addCancel() { addButton(withTitle: "Abbrechen").keyEquivalent = "\u{1b}" }
+}
