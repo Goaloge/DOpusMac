@@ -38,9 +38,9 @@ Directory Opus 4 war einer der beliebtesten Dateimanager für den Commodore Amig
 * **Funktionen übersetzt statt kopiert:** Wo der Amiga etwas Veraltetes tut (Diskette formatieren, ARexx, LHA/ARC/Zoo), tritt ein Mac-Gegenstück an (Disk Utility, AppleScript, ZIP/Keka).
 * **Dokumentiert und getestet:** Rund 160 Prüfungen im Selbsttest (`--selftest`) und ein Bildgenerator (`--snapshot`), der jede Ansicht ohne Fenster in eine PNG-Datei rendert – daher stammen auch alle Screenshots in diesem Repository.
 
-Der Stand ist ein **funktionsfähiger Prototyp (Version 0.1.0)**: Das Hauptfenster, die meisten Funktionen der Knopfbank, die Menüs *Project* und *Function* sowie große Teile der Konfiguration sind umgesetzt. Offenes siehe [Bekannte Lücken](#bekannte-lücken).
+Der Stand ist ein **funktionsfähiger Prototyp (Version 0.3.0)**: Das Hauptfenster, die meisten Funktionen der Knopfbank, die Menüs *Project* und *Function* sowie große Teile der Konfiguration sind umgesetzt. Offenes siehe [Bekannte Lücken](#bekannte-lücken).
 
-## Enhanced-Modus (Entwurf, erste Etappe)
+## Enhanced-Modus
 
 Es lassen sich mehrere Fenster öffnen (Cmd+N); der Fensteraufbau samt Tabs und Größe kann als benanntes Layout gespeichert (Cmd+Shift+S) und über das Menü „Layouts“ oder einen Knopf (`LoadLayout NAME="…"`) geladen werden.
 
