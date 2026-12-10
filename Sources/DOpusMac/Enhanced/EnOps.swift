@@ -29,7 +29,8 @@ enum EnOps {
 
     /// Kopieren oder Verschieben. `conflict` wird nur bei vorhandenem Ziel gefragt; Ersetztes geht in den Papierkorb.
     static func transfer(_ files: [URL], to dir: URL, move: Bool, onlyNewer: Bool = false, verify: Bool = false,
-                         conflict: (URL) -> EnConflict, progress: (Int, String) -> Void, cancelled: () -> Bool = { false }) -> EnResult {
+                         conflict: (URL, URL) -> EnConflict, progress: (Int, String) -> Void, cancelled: () -> Bool = { false },
+                         copy: (URL, URL) throws -> Void = { try FileManager.default.copyItem(at: $0, to: $1) }) -> EnResult {
         let fm = FileManager.default
         var r = EnResult()
         for (i, from) in files.enumerated() {
@@ -48,7 +49,7 @@ enum EnOps {
                     if a <= b { continue }
                     replace = true
                 } else {
-                    switch conflict(to) {
+                    switch conflict(from, to) {
                     case .replace: replace = true
                     case .skip: continue
                     case .keepBoth: to = freeName(to)
@@ -61,14 +62,17 @@ enum EnOps {
                 var old: NSURL?
                 if replace { try fm.trashItem(at: to, resultingItemURL: &old) }
                 do {
-                    if move { try fm.moveItem(at: from, to: to) } else { try fm.copyItem(at: from, to: to) }
+                    if move { try fm.moveItem(at: from, to: to) } else { try copy(from, to) }
                 } catch {
                     if let o = old as URL? { try? fm.moveItem(at: o, to: to) }      // altes Ziel zurückholen
                     throw error
                 }
                 if verify && !move && !fm.contentsEqual(atPath: from.path, andPath: to.path) { r.errors.append("\(from.lastPathComponent): Prüfung fehlgeschlagen") }
                 r.done.append((from, to))
-            } catch { r.errors.append("\(from.lastPathComponent): \(error.localizedDescription)") }
+            } catch {
+                if (error as? CocoaError)?.code == .userCancelled { break }
+                r.errors.append("\(from.lastPathComponent): \(error.localizedDescription)")
+            }
         }
         return r
     }

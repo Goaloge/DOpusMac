@@ -519,15 +519,15 @@ if args.contains("--selftest") {
     check("EN Einstellungen Rundlauf", EnStore.load(en_ed.appendingPathComponent("s.json")) == en_es)
     try! "{\"dual\":false}".write(to: en_ed.appendingPathComponent("p.json"), atomically: true, encoding: .utf8)
     check("EN Einstellungen teilweise", EnStore.load(en_ed.appendingPathComponent("p.json")).map { !$0.dual && $0.buttons == EnSettings.defaultButtons } == true)
-    let en_c1 = EnOps.transfer([en_ef], to: en_eb, move: false, verify: true, conflict: { _ in .cancel }, progress: { _, _ in })
+    let en_c1 = EnOps.transfer([en_ef], to: en_eb, move: false, verify: true, conflict: { _, _ in .cancel }, progress: { _, _ in })
     check("EN Kopieren", en_c1.done.count == 1 && en_c1.errors.isEmpty)
-    let en_c2 = EnOps.transfer([en_ef], to: en_eb, move: false, conflict: { _ in .keepBoth }, progress: { _, _ in })
+    let en_c2 = EnOps.transfer([en_ef], to: en_eb, move: false, conflict: { _, _ in .keepBoth }, progress: { _, _ in })
     check("EN beide behalten", en_c2.done.first?.to.lastPathComponent == "x 2.txt")
-    let en_c3 = EnOps.transfer([en_ef], to: en_eb, move: false, conflict: { _ in .skip }, progress: { _, _ in })
-    let en_c4 = EnOps.transfer([en_ea], to: en_ea.appendingPathComponent("sub"), move: false, conflict: { _ in .replace }, progress: { _, _ in })
-    let en_c5 = EnOps.transfer([en_ef], to: en_ea, move: true, conflict: { _ in .replace }, progress: { _, _ in })
+    let en_c3 = EnOps.transfer([en_ef], to: en_eb, move: false, conflict: { _, _ in .skip }, progress: { _, _ in })
+    let en_c4 = EnOps.transfer([en_ea], to: en_ea.appendingPathComponent("sub"), move: false, conflict: { _, _ in .replace }, progress: { _, _ in })
+    let en_c5 = EnOps.transfer([en_ef], to: en_ea, move: true, conflict: { _, _ in .replace }, progress: { _, _ in })
     check("EN Schutz", en_c3.done.isEmpty && en_c4.done.isEmpty && en_c4.errors.count == 1 && en_c5.done.isEmpty && en_efm.fileExists(atPath: en_ef.path))
-    let en_m = EnOps.transfer([en_ef], to: en_ea.appendingPathComponent("sub"), move: true, conflict: { _ in .cancel }, progress: { _, _ in })
+    let en_m = EnOps.transfer([en_ef], to: en_ea.appendingPathComponent("sub"), move: true, conflict: { _, _ in .cancel }, progress: { _, _ in })
     let en_u = EnOps.undo(en_m.done)
     check("EN Verschieben und zurück", en_m.done.count == 1 && en_u.done.count == 1 && en_efm.fileExists(atPath: en_ef.path))
     check("EN Suche", EnMeta.search(en_ed, "*.txt", hidden: false).count >= 2 && EnMeta.search(en_ed, "SUB", hidden: false).count == 1 && EnMeta.search(en_ed, "", hidden: false).isEmpty)
@@ -594,6 +594,39 @@ if args.contains("--selftest") {
         let back = try? JSONDecoder().decode(EnSettings.self, from: JSONEncoder().encode(s))
         check("EN Ordneransicht speichern", back == s && back?.shared.folderViews == s.folderViews)
         check("EN Ansichtsbefehle", EnCommand("Label COLOR=Grün")?.args["COLOR"] == "Grün" && EnCommand("Thumbnails SIZE=160") != nil && EnLabel.number("pink") == nil)
+        try? fm.removeItem(at: td)
+    }
+    do {
+        let td = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("dopus-jobs-\(getpid())"), fm = FileManager.default
+        try! fm.createDirectory(at: td.appendingPathComponent("q/sub"), withIntermediateDirectories: true)
+        let big = td.appendingPathComponent("q/sub/gross.bin"); try! Data(repeating: 7, count: 3_000_000).write(to: big)
+        try! "a".write(to: td.appendingPathComponent("q/a.txt"), atomically: true, encoding: .utf8)
+        try! fm.createSymbolicLink(atPath: td.appendingPathComponent("q/link").path, withDestinationPath: "a.txt")
+        let q = td.appendingPathComponent("q"), z = td.appendingPathComponent("z")
+        try! EnCopy.copy(q, z, check: { false }, report: { _, _ in })
+        check("EN Kopie mit Unterordnern", fm.contentsEqual(atPath: big.path, andPath: z.appendingPathComponent("sub/gross.bin").path)
+            && (try? fm.destinationOfSymbolicLink(atPath: z.appendingPathComponent("link").path)) == "a.txt")
+        var calls = 0, aborted = false
+        do { try EnCopy.copy(q, td.appendingPathComponent("y"), check: { calls += 1; return calls > 2 }, report: { _, _ in }) }
+        catch { aborted = (error as? CocoaError)?.code == .userCancelled }
+        check("EN Kopie abbrechen räumt auf", aborted && !fm.fileExists(atPath: td.appendingPathComponent("y").path) && fm.fileExists(atPath: big.path))
+        var existing = false
+        do { try EnCopy.copy(q, z, check: { false }, report: { _, _ in }) } catch { existing = true }
+        check("EN Kopie überschreibt nie", existing && fm.fileExists(atPath: z.appendingPathComponent("a.txt").path))
+        let job = EnJob("t"); EnJobs.setPaused(true)
+        let done = DispatchSemaphore(value: 0); var result = true
+        DispatchQueue.global().async { result = job.checkpoint(); done.signal() }
+        let held = done.wait(timeout: .now() + 0.2) == .timedOut
+        EnJobs.setPaused(false)
+        check("EN Pause hält an", held && done.wait(timeout: .now() + 2) == .success && result == false)
+        EnJobs.setPaused(true); let job2 = EnJob("u")
+        DispatchQueue.global().async { result = job2.checkpoint(); done.signal() }
+        job2.cancel()
+        check("EN Abbrechen während Pause", done.wait(timeout: .now() + 2) == .success && result)
+        EnJobs.setPaused(false)
+        let old = td.appendingPathComponent("alt.txt"), new = z.appendingPathComponent("a.txt")
+        try! "xx".write(to: old, atomically: true, encoding: .utf8); try! fm.setAttributes([.modificationDate: Date().addingTimeInterval(-500)], ofItemAtPath: old.path)
+        check("EN Konfliktvergleich", EnConflictDialog.summary(old, new) == "Ziel ist neuer · Quelle ist größer · Inhalt verschieden" && !EnConflictDialog.isNewer(old, than: new))
         try? fm.removeItem(at: td)
     }
     check("EN neue Befehle", ["ToggleMeta", "ToggleUtility", "ToggleDualTree", "Swap", "Duplicate", "Search"].allSatisfy { EnCommand($0) != nil })

@@ -48,6 +48,8 @@ Unter „Extras“ gibt es Mehrfach-Umbenennen mit Vorschau (Cmd+Shift+R), Ordne
 
 Zu den Ansichten gehören die flache Ansicht aller Unterordner (Cmd+Shift+F), eine je Ordner gemerkte Ansicht aus Spalten, Sortierung und Symbolen (Cmd+Shift+M), Miniaturen für Bilder, Videos und PDF sowie die Farbmarken des Finders (Rechtsklick auf eine Zeile).
 
+Kopieren und Verschieben laufen in einer Warteschlange: Aufträge lassen sich anhalten, abbrechen und entfernen (Werkzeugbereich „Aufträge“, Cmd+J). Beim Kopieren greift die Pause auch mitten in Ordnern, beim Verschieben zwischen den markierten Objekten. Ist eine Datei schon vorhanden, zeigt ein Fenster beide nebeneinander mit Größe, Datum und Inhaltsvergleich.
+
 Umschaltbar sind Baum (gemeinsam oder je Lister), ein oder zwei Lister, übereinander, Vorschau (F7), Metadaten mit Tags (F9) und der untere Bereich mit Suche, Protokoll und Rückgängig-Liste. Neuer Ordner liegt auf Cmd+Shift+N.
 
 Ein zweites, modernes Fenster neben dem Retro-Programm: Menü **Enhanced → Enhanced-Fenster öffnen** (Cmd+E) oder Knopf **Enhanced** in der Konfiguration. Zwei Lister mit Tabs, Ordnerbaum, Vorschau, Filter, Details oder Symbole, Drag-and-drop mit dem Finder, Kopieren/Verschieben im Hintergrund, Rückgängig für Verschieben und Umbenennen. Unter **Anpassen** lassen sich Knöpfe (Befehl, eigenes Icon, Farbe), Farbthemen, Ansicht und Favoriten ändern sowie die Einstellungen exportieren. Befehle: `Copy`, `Move`, `Go PATH=…`, `Run CMD="…"` u. a.

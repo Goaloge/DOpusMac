@@ -131,7 +131,7 @@ struct EnCommand: Equatable {
     var args: [String: String] = [:]
     var flags: Set<String> = []
     static let all = ["Back", "Forward", "Up", "Go", "Reload", "Copy", "Move", "MakeDir", "Rename", "Delete", "Undo", "Zip", "Open", "Reveal",
-        "CopyPath", "NewTab", "CloseTab", "ToggleTree", "TogglePreview", "ToggleDual", "ToggleVertical", "ToggleView", "ToggleHidden", "ToggleDualTree", "Flat", "RememberView", "ForgetView", "Label", "Thumbnails", "ToggleMeta", "ToggleUtility", "Search", "Swap", "Duplicate", "BatchRename", "Sync", "Duplicates", "NewWindow", "SaveLayout", "LoadLayout", "DeleteLayout", "Customize", "Retro", "Run"]
+        "CopyPath", "NewTab", "CloseTab", "ToggleTree", "TogglePreview", "ToggleDual", "ToggleVertical", "ToggleView", "ToggleHidden", "ToggleDualTree", "Flat", "RememberView", "ForgetView", "Label", "Thumbnails", "ToggleMeta", "ToggleUtility", "Queue", "PauseJobs", "CancelJob", "CancelAllJobs", "Search", "Swap", "Duplicate", "BatchRename", "Sync", "Duplicates", "NewWindow", "SaveLayout", "LoadLayout", "DeleteLayout", "Customize", "Retro", "Run"]
     init?(_ text: String) {
         var tokens: [String] = [], cur = "", quoted = false, has = false
         for ch in text {

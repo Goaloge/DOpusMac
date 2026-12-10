@@ -45,7 +45,7 @@ enum EnMeta {
 
 final class EnUtility: NSView, NSTableViewDataSource, NSTableViewDelegate {
     unowned let c: EnController
-    let mode = NSSegmentedControl(labels: ["Suchen", "Protokoll", "Rückgängig"], trackingMode: .selectOne, target: nil, action: nil)
+    let mode = NSSegmentedControl(labels: ["Suchen", "Protokoll", "Rückgängig", "Aufträge"], trackingMode: .selectOne, target: nil, action: nil)
     private let field = NSSearchField(), table = NSTableView(), note = NSTextField(labelWithString: "")
     private var hits: [URL] = []
     var log: [String] = []
@@ -62,7 +62,10 @@ final class EnUtility: NSView, NSTableViewDataSource, NSTableViewDelegate {
         field.widthAnchor.constraint(equalToConstant: 300).isActive = true
         note.font = .systemFont(ofSize: 11)
         let close = NSButton(title: "×", target: self, action: #selector(closePanel)); close.bezelStyle = .recessed
-        let head = NSStackView(views: [mode, field, note, NSView(), close]); head.edgeInsets = NSEdgeInsets(top: 4, left: 8, bottom: 0, right: 8)
+        for b in [pause, NSButton(title: "Abbrechen", target: self, action: #selector(cancelSelected)), NSButton(title: "Alle abbrechen", target: self, action: #selector(cancelAll))] {
+            b.bezelStyle = .rounded; b.controlSize = .small; jobButtons.addArrangedSubview(b)
+        }
+        let head = NSStackView(views: [mode, field, note, jobButtons, NSView(), close]); head.edgeInsets = NSEdgeInsets(top: 4, left: 8, bottom: 0, right: 8)
         let col = NSTableColumn(identifier: .init("t")); col.width = 900; table.addTableColumn(col); table.headerView = nil
         table.dataSource = self; table.delegate = self; table.target = self; table.doubleAction = #selector(openRow)
         let sc = NSScrollView(); sc.documentView = table; sc.hasVerticalScroller = true; sc.hasHorizontalScroller = true; sc.autohidesScrollers = true
@@ -77,9 +80,26 @@ final class EnUtility: NSView, NSTableViewDataSource, NSTableViewDelegate {
     func apply() {
         layer?.backgroundColor = c.settings.color("panel").cgColor
         table.backgroundColor = c.settings.color("bg"); note.textColor = c.settings.color("panelText")
-        mode.selectedSegment = min(2, max(0, c.settings.utilityTab)); reload()
+        mode.selectedSegment = min(3, max(0, c.settings.utilityTab)); reload()
     }
-    func reload() { field.isHidden = mode.selectedSegment != 0; table.reloadData() }
+    func reload() {
+        let jobs = mode.selectedSegment == 3
+        field.isHidden = mode.selectedSegment != 0; note.isHidden = mode.selectedSegment != 0; jobButtons.isHidden = !jobs
+        pause.title = EnJobs.paused ? "Fortsetzen" : "Pause"
+        let sel = table.selectedRowIndexes
+        table.reloadData(); table.selectRowIndexes(sel, byExtendingSelection: false)
+    }
+    func show(_ segment: Int) { mode.selectedSegment = segment; switched() }
+    private let jobButtons = NSStackView()
+    private lazy var pause = NSButton(title: "Pause", target: self, action: #selector(pauseJobs))
+    @objc private func pauseJobs() { c.run("PauseJobs") }
+    /// Markierte Aufträge, ohne Markierung der laufende.
+    @objc private func cancelSelected() {
+        let jobs = table.selectedRowIndexes.filter { $0 < EnJobs.list.count }.map { EnJobs.list[$0] }
+        if jobs.isEmpty { EnJobs.cancelCurrent() } else { jobs.forEach { $0.cancel() } }
+        reload()
+    }
+    @objc private func cancelAll() { c.run("CancelAllJobs"); reload() }
     func focusSearch() { mode.selectedSegment = 0; c.settings.utilityTab = 0; reload(); window?.makeFirstResponder(field) }
     func add(_ line: String) {
         let f = DateFormatter(); f.dateFormat = "HH:mm:ss"
@@ -106,6 +126,7 @@ final class EnUtility: NSView, NSTableViewDataSource, NSTableViewDelegate {
         switch mode.selectedSegment {
         case 0: return hits.map { $0.path }
         case 1: return log
+        case 3: return EnJobs.lines
         default: return c.undoDescriptions
         }
     }

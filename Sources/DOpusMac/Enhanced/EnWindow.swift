@@ -140,6 +140,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
             scroll.widthAnchor.constraint(greaterThanOrEqualToConstant: 130).isActive = true
         }
         utility = EnUtility(self)
+        EnJobs.changed = { EnController.all.forEach { $0.jobsChanged() } }
         utility.heightAnchor.constraint(equalToConstant: 190).isActive = true
         viewBar.spacing = 4; viewBar.edgeInsets = NSEdgeInsets(top: 0, left: 8, bottom: 4, right: 8); viewBar.wantsLayer = true
         viewBar.heightAnchor.constraint(equalToConstant: 28).isActive = true
@@ -204,6 +205,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         flatButton.image = NSImage(systemSymbolName: "square.stack.3d.down.right", accessibilityDescription: "Flach"); flatButton.imagePosition = .imageLeading
         viewBar.addArrangedSubview(flatButton)
         viewBar.addArrangedSubview(NSView())
+        viewBar.addArrangedSubview(pauseButton)
         buildExtraMenu(); viewBar.addArrangedSubview(extraMenu)
         buildLayoutMenu(); viewBar.addArrangedSubview(layoutMenu)
         let n = NSButton(title: "Neues Fenster", target: self, action: #selector(newWindowClicked)); n.bezelStyle = .recessed
@@ -357,7 +359,11 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
 
     // MARK: Befehle
     @objc private func toolClicked(_ b: NSButton) { if b.tag < settings.buttons.count { run(settings.buttons[b.tag].command) } }
-    @objc private func cancelJobs() { cancel = true }
+    @objc private func cancelJobs() { cancel = true; EnJobs.cancelCurrent() }
+    private lazy var pauseButton: NSButton = {
+        let b = NSButton(title: "Pause", target: self, action: #selector(pauseClicked)); b.bezelStyle = .recessed; b.imagePosition = .imageLeading; b.isHidden = true; return b
+    }()
+    @objc private func pauseClicked() { run("PauseJobs") }
 
     func run(_ text: String) {
         guard let c = EnCommand(text) else { alert("Unbekannter Befehl: \(text)"); return }
@@ -442,6 +448,12 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
             if !failed.isEmpty { message("Farbmarke nicht gesetzt: " + failed.joined(separator: ", ")) }
         case "ToggleDualTree": if !settings.showTree { settings.showTree = true; settings.dualTree = false }; toggle(\.dualTree)
         case "ToggleMeta": toggle(\.showMeta)
+        case "PauseJobs": if EnJobs.list.isEmpty { message("Keine Aufträge") } else { EnJobs.setPaused(!EnJobs.paused) }
+        case "CancelJob": cancel = true; EnJobs.cancelCurrent()
+        case "CancelAllJobs": cancel = true; EnJobs.cancelAll()
+        case "Queue":
+            if !settings.showUtility { toggle(\.showUtility) }
+            utility.show(3)
         case "ToggleUtility": toggle(\.showUtility)
         case "Search":
             if !settings.showUtility { toggle(\.showUtility) }
@@ -500,38 +512,68 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
 
     /// Kopieren/Verschieben im Hintergrund mit Fortschritt; Rückfrage bei vorhandenem Ziel.
     func transfer(_ files: [URL], to dir: URL, move: Bool, onlyNewer: Bool = false, verify: Bool = false) {
+        guard !files.isEmpty else { return }
         let verb = move ? "Verschiebe" : "Kopiere"
+        let what = files.count == 1 ? files[0].lastPathComponent : "\(files.count) Objekte"
+        let job = EnJob("\(move ? "Verschieben" : "Kopieren"): \(what) → \(dir.path)")
         if running == 0 { cancel = false }
         running += 1
+        EnJobs.add(job)
         EnOps.queue.async { [self] in
-            var forAll: EnConflict?
-            let r = EnOps.transfer(files, to: dir, move: move, onlyNewer: onlyNewer, verify: verify, conflict: { target in
-                if let f = forAll { return f }
-                return DispatchQueue.main.sync {
-                    let a = NSAlert(); a.messageText = "„\(target.lastPathComponent)“ ist im Ziel schon vorhanden"
-                    for t in ["Beide behalten", "Ersetzen", "Überspringen", "Abbrechen"] { a.addButton(withTitle: t) }
-                    a.showsSuppressionButton = true; a.suppressionButton?.title = "Für alle weiteren"
-                    let r: EnConflict
-                    switch a.runModal() { case .alertFirstButtonReturn: r = .keepBoth; case .alertSecondButtonReturn: r = .replace; case .alertThirdButtonReturn: r = .skip; default: r = .cancel }
-                    if a.suppressionButton?.state == .on { forAll = r }
-                    return r
-                }
-            }, progress: { i, name in
+            var forAll: EnConflictDialog.Choice?, current = "", index = 0
+            func status(_ text: String) {
                 DispatchQueue.main.async {
-                    self.jobBar.isHidden = false; self.stop.isHidden = false; self.jobBar.maxValue = Double(files.count); self.jobBar.doubleValue = Double(i)
-                    self.jobLabel.stringValue = "\(verb) \(name) (\(i + 1) von \(files.count))"
+                    job.detail = "\(index + 1) von \(files.count)"
+                    self.jobBar.isHidden = false; self.stop.isHidden = false; self.jobBar.maxValue = Double(files.count); self.jobBar.doubleValue = Double(index)
+                    self.jobLabel.stringValue = "\(verb) \(text) (\(job.detail))"; EnJobs.changed()
                 }
-            }, cancelled: { self.cancel })
+            }
+            DispatchQueue.main.async { job.running = true; EnJobs.changed() }
+            var r = EnResult()
+            if !job.checkpoint() {
+                r = EnOps.transfer(files, to: dir, move: move, onlyNewer: onlyNewer, verify: verify, conflict: { source, target in
+                    var choice = forAll
+                    if choice == nil {
+                        DispatchQueue.main.sync {
+                            let a = EnConflictDialog.run(source, target)
+                            choice = a.0; if a.forAll { forAll = a.0 }
+                        }
+                    }
+                    switch choice! {
+                    case .replace: return .replace
+                    case .skip: return .skip
+                    case .keepBoth: return .keepBoth
+                    case .cancel: return .cancel
+                    case .newer: return EnConflictDialog.isNewer(source, than: target) ? .replace : .skip
+                    }
+                }, progress: { i, name in index = i; current = name; status(name) },
+                   cancelled: { job.checkpoint() },
+                   copy: { from, to in
+                    try EnCopy.copy(from, to, check: { job.checkpoint() }, report: { file, bytes in
+                        status("\(current)\(file == current ? "" : " / " + file) · \(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))")
+                    })
+                })
+            }
             DispatchQueue.main.async {
                 self.running -= 1
+                EnJobs.remove(job)
                 if self.running == 0 { self.jobBar.isHidden = true; self.stop.isHidden = true }
                 // Kopien werden beim Rückgängig nicht gelöscht, nur Verschiebungen zurückgenommen
                 if move && !r.done.isEmpty { self.history.append(r.done) }
                 if !r.errors.isEmpty { self.alert(r.errors.prefix(10).joined(separator: "\n")) }
-                self.message("\(r.done.count) Objekte \(move ? "verschoben" : "kopiert")")
+                self.message("\(r.done.count) Objekte \(move ? "verschoben" : "kopiert")" + (job.cancelled ? " (abgebrochen)" : ""))
                 self.refresh()
             }
         }
+    }
+
+    /// Anzeige der Warteschlange in allen Fenstern nachführen.
+    func jobsChanged() {
+        let n = EnJobs.list.count
+        pauseButton.isHidden = n == 0
+        pauseButton.title = (EnJobs.paused ? "Fortsetzen" : "Pause") + (n > 1 ? " (\(n))" : "")
+        pauseButton.image = NSImage(systemSymbolName: EnJobs.paused ? "play.fill" : "pause.fill", accessibilityDescription: nil)
+        utility?.reload()
     }
 
     // MARK: Menü
@@ -547,6 +589,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         ("Ansicht für diesen Ordner merken", "RememberView", "m", [.command, .shift]), ("Lister tauschen", "Swap", "s", [.command, .option]), ("Im anderen Lister zeigen", "Duplicate", "o", [.command, .option]),
         ("Mehrfach-Umbenennen …", "BatchRename", "r", [.command, .shift]), ("Ordner synchronisieren …", "Sync", "a", [.command, .shift]),
         ("Duplikate finden …", "Duplicates", "d", [.command, .shift]), ("Neues Fenster", "NewWindow", "n", .command), ("Layout speichern …", "SaveLayout", "s", [.command, .shift]),
+        ("Aufträge anzeigen", "Queue", "j", .command), ("Pause / Fortsetzen", "PauseJobs", "p", [.command, .option]), ("Auftrag abbrechen", "CancelJob", ".", .command),
         ("Anpassen …", "Customize", ",", .command)]
     @objc func menuCommand(_ m: NSMenuItem) { if let c = m.representedObject as? String { run(c) } }
     func validateMenuItem(_ m: NSMenuItem) -> Bool { window.isKeyWindow }
