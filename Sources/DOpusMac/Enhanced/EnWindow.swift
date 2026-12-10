@@ -331,6 +331,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         } else { info.stringValue = sel.isEmpty ? "" : "\(sel.count) Objekte" }
     }
     func save() {
+        EnController.refreshMenu(settings)
         do { try EnStore.save(settings) } catch { message("Einstellungen nicht gespeichert: \(error.localizedDescription)") }
         // Gemeinsames (Knöpfe, Farben, Layouts …) in die anderen Fenster übernehmen, deren Aufbau bleibt
         for c in EnController.all where c !== self && c.settings.shared != settings.shared {
@@ -433,7 +434,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
             if var v = p.folderView { v.icons.toggle(); setFolderView(v, p.url.path) } else { settings.iconView[source].toggle(); save() }
             p.apply(); p.read()
         case "Flat": p.flat.toggle(); p.read(); buildViewBar()
-        case "RememberView": setFolderView(p.currentView, p.url.path); do { let t = "Ansicht für „\(p.url.lastPathComponent)“ gemerkt"; jobLabel.stringValue = t; utility?.add(t) }
+        case "RememberView": setFolderView(p.currentView, p.url.path); note("Ansicht für „\(p.url.lastPathComponent)“ gemerkt")
         case "ForgetView": setFolderView(nil, p.url.path); panes.forEach { $0.apply(); $0.read() }
         case "Thumbnails":
             // SIZE=n setzt die Größe, sonst an/aus
@@ -493,15 +494,40 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
             guard let cmd = c.args["CMD"] else { alert("Run braucht CMD=\"…\""); return }
             if cmd.contains("{files}") && !need() { return }
             process("/bin/sh", ["-c", EnCommand.expand(cmd, files: sel.map { $0.path }, source: p.url.path, dest: dest.url.path)], in: p.url, label: cmd)
+        case "Script":
+            guard let n = c.args["NAME"], let body = settings.scripts[n] else { alert("Skript nicht gefunden: \(c.args["NAME"] ?? "NAME fehlt")"); return }
+            process("/bin/zsh", ["-c", EnController.scriptText(body, source: p.url.path, dest: dest.url.path), n] + sel.map { $0.path }, in: p.url, label: "Skript \(n)")
         default: break
         }
     }
 
+    /// Meldung nur in Statuszeile und Protokoll, ohne Fenster.
+    private func note(_ text: String) { jobLabel.stringValue = text; utility?.add(text) }
+    /// Programm starten; seine Ausgabe landet im Protokoll. Nur Fehler melden sich mit einem Fenster.
     private func process(_ exe: String, _ args: [String], in dir: URL, label: String) {
         let pr = Process(); pr.executableURL = URL(fileURLWithPath: exe); pr.arguments = args; pr.currentDirectoryURL = dir
-        pr.terminationHandler = { [weak self] pr in DispatchQueue.main.async {
-            self?.message(pr.terminationStatus == 0 ? "Fertig: \(label)" : "Fehler \(pr.terminationStatus): \(label)"); self?.refresh() } }
-        do { try pr.run(); message("Läuft: \(label)") } catch { alert(error.localizedDescription) }
+        let pipe = Pipe(); pr.standardOutput = pipe; pr.standardError = pipe
+        do { try pr.run() } catch { alert(error.localizedDescription); return }
+        note("Läuft: \(label)")
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            // laufend lesen, sonst bleibt das Programm bei viel Ausgabe stehen; behalten werden die letzten 20 KB
+            var data = Data()
+            while true {
+                let chunk = pipe.fileHandleForReading.availableData
+                if chunk.isEmpty { break }
+                data.append(chunk); if data.count > 20_000 { data = Data(data.suffix(20_000)) }
+            }
+            pr.waitUntilExit()
+            let lines = String(decoding: data, as: UTF8.self).split(separator: "\n").suffix(200).map(String.init)
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                for l in lines { self.utility?.add("  " + l) }
+                let code = pr.terminationStatus
+                self.note(code == 0 ? "Fertig: \(label)" : "Fehler \(code): \(label)")
+                if code != 0 { self.alert("Fehler \(code): \(label)\n" + lines.suffix(8).joined(separator: "\n")) }
+                self.refresh()
+            }
+        }
     }
 
     private func finish(_ r: EnResult) {
@@ -593,17 +619,14 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         ("Anpassen …", "Customize", ",", .command)]
     @objc func menuCommand(_ m: NSMenuItem) { if let c = m.representedObject as? String { run(c) } }
     func validateMenuItem(_ m: NSMenuItem) -> Bool { window.isKeyWindow }
+    private static var menu: NSMenu?
     static func menuItem() -> NSMenuItem {
         let root = NSMenuItem(), m = NSMenu(title: "Enhanced")
-        let open = NSMenuItem(title: "Enhanced-Fenster öffnen", action: #selector(AppDelegate.openEnhanced), keyEquivalent: "e"); m.addItem(open)
-        m.addItem(.separator())
-        for (t, cmd, key, mods) in menuEntries {
-            let i = NSMenuItem(title: t, action: #selector(AppDelegate.enhancedCommand(_:)), keyEquivalent: key)
-            i.keyEquivalentModifierMask = mods; i.representedObject = cmd; m.addItem(i)
-        }
+        menu = m; fill(m, EnStore.load() ?? EnSettings())
         root.submenu = m
         return root
     }
+    static func refreshMenu(_ s: EnSettings) { if let m = menu { fill(m, s) } }
 }
 
 extension AppDelegate: NSMenuItemValidation {

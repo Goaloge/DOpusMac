@@ -50,6 +50,8 @@ Zu den Ansichten gehören die flache Ansicht aller Unterordner (Cmd+Shift+F), ei
 
 Kopieren und Verschieben laufen in einer Warteschlange: Aufträge lassen sich anhalten, abbrechen und entfernen (Werkzeugbereich „Aufträge“, Cmd+J). Beim Kopieren greift die Pause auch mitten in Ordnern, beim Verschieben zwischen den markierten Objekten. Ist eine Datei schon vorhanden, zeigt ein Fenster beide nebeneinander mit Größe, Datum und Inhaltsvergleich.
 
+Unter „Anpassen“ lassen sich neben den Knöpfen auch das Rechtsklick-Menü, ein eigenes Menü, die Tastenkürzel und eigene zsh-Skripte einstellen. Skripte bekommen die markierten Dateien als `"$@"` und die beiden Ordner als `$SOURCE` und `$DEST`; ihre Ausgabe steht im Protokoll.
+
 Umschaltbar sind Baum (gemeinsam oder je Lister), ein oder zwei Lister, übereinander, Vorschau (F7), Metadaten mit Tags (F9) und der untere Bereich mit Suche, Protokoll und Rückgängig-Liste. Neuer Ordner liegt auf Cmd+Shift+N.
 
 Ein zweites, modernes Fenster neben dem Retro-Programm: Menü **Enhanced → Enhanced-Fenster öffnen** (Cmd+E) oder Knopf **Enhanced** in der Konfiguration. Zwei Lister mit Tabs, Ordnerbaum, Vorschau, Filter, Details oder Symbole, Drag-and-drop mit dem Finder, Kopieren/Verschieben im Hintergrund, Rückgängig für Verschieben und Umbenennen. Unter **Anpassen** lassen sich Knöpfe (Befehl, eigenes Icon, Farbe), Farbthemen, Ansicht und Favoriten ändern sowie die Einstellungen exportieren. Befehle: `Copy`, `Move`, `Go PATH=…`, `Run CMD="…"` u. a.

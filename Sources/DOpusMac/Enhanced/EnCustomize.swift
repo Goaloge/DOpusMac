@@ -17,7 +17,9 @@ final class EnCustomize: NSObject, NSTableViewDataSource, NSTableViewDelegate, N
         self.c = c
         super.init()
         window.title = "Enhanced anpassen"; window.isReleasedWhenClosed = false
-        tabs.addTabViewItem(page("Knöpfe", buttonsPage()))
+        tabs.addTabViewItem(page("Knöpfe & Menüs", buttonsPage()))
+        tabs.addTabViewItem(page("Tasten", keysPage()))
+        tabs.addTabViewItem(page("Skripte", scriptsPage()))
         tabs.addTabViewItem(page("Farben", colorsPage()))
         tabs.addTabViewItem(page("Ansicht", viewPage()))
         tabs.addTabViewItem(page("Sichern", filePage()))
@@ -38,11 +40,24 @@ final class EnCustomize: NSObject, NSTableViewDataSource, NSTableViewDelegate, N
     private func row(_ views: [NSView]) -> NSStackView { NSStackView(views: views) }
     private func button(_ t: String, _ a: Selector) -> NSButton { NSButton(title: t, target: self, action: a) }
 
-    // MARK: Knöpfe
+    // MARK: Knöpfe und Menüs
+    private let target = NSSegmentedControl(labels: ["Werkzeugleiste", "Rechtsklick-Menü", "Eigenes Menü"], trackingMode: .selectOne, target: nil, action: nil)
+    private var entries: [EnButton] {
+        get { [c.settings.buttons, c.settings.contextMenu, c.settings.userMenu][max(0, target.selectedSegment)] }
+        set {
+            switch target.selectedSegment {
+            case 1: c.settings.contextMenu = newValue
+            case 2: c.settings.userMenu = newValue
+            default: c.settings.buttons = newValue
+            }
+        }
+    }
+    @objc private func switchTarget() { list.deselectAll(nil); list.reloadData(); fill() }
     private func buttonsPage() -> NSView {
         let col = NSTableColumn(identifier: .init("b")); col.width = 190; list.addTableColumn(col); list.headerView = nil; list.dataSource = self; list.delegate = self
         let sc = NSScrollView(); sc.documentView = list; sc.hasVerticalScroller = true; sc.borderType = .bezelBorder
-        sc.widthAnchor.constraint(equalToConstant: 210).isActive = true; sc.heightAnchor.constraint(equalToConstant: 360).isActive = true
+        sc.widthAnchor.constraint(equalToConstant: 210).isActive = true; sc.heightAnchor.constraint(equalToConstant: 330).isActive = true
+        target.selectedSegment = 0; target.target = self; target.action = #selector(switchTarget)
         for f in [title, command, iconField] { f.delegate = self; f.widthAnchor.constraint(equalToConstant: 380).isActive = true }
         commands.addItems(withTitles: ["Befehl einsetzen …"] + EnCommand.all); commands.target = self; commands.action = #selector(pickCommand)
         colored.target = self; colored.action = #selector(colorChanged); well.target = self; well.action = #selector(wellChanged)
@@ -53,17 +68,21 @@ final class EnCustomize: NSObject, NSTableViewDataSource, NSTableViewDelegate, N
         let form = column([NSTextField(labelWithString: "Beschriftung"), title, NSTextField(labelWithString: "Befehl"), command, commands,
                            NSTextField(labelWithString: "Symbol"), iconField, row([preview, button("Eigenes Bild …", #selector(pickImage))]), row([colored, well]), help])
         let bar = row([button("Neu", #selector(add)), button("Trennstrich", #selector(addSeparator)), button("Entfernen", #selector(remove)), button("↑", #selector(moveUp)), button("↓", #selector(moveDown))])
-        return column([row([sc, form]), bar])
+        return column([target, row([sc, form]), bar])
     }
-    func numberOfRows(in t: NSTableView) -> Int { c.settings.buttons.count }
+    func numberOfRows(in t: NSTableView) -> Int { t === keyTable ? shortcuts.count : t === scriptTable ? scriptNames.count : entries.count }
     func tableView(_ t: NSTableView, viewFor col: NSTableColumn?, row: Int) -> NSView? {
-        let b = c.settings.buttons[row]
+        if t === scriptTable { return NSTextField(labelWithString: scriptNames[row]) }
+        if t === keyTable { return keyCell(col!.identifier.rawValue, row) }
+        let b = entries[row]
         return NSTextField(labelWithString: b.icon == "-" ? "──────" : (b.title.isEmpty ? "(ohne Namen)" : b.title))
     }
-    func tableViewSelectionDidChange(_ n: Notification) { fill() }
-    private var current: Int? { let r = list.selectedRow; return r >= 0 && r < c.settings.buttons.count ? r : nil }
+    func tableViewSelectionDidChange(_ n: Notification) {
+        if n.object as? NSTableView === scriptTable { fillScript() } else if n.object as? NSTableView === list { fill() }
+    }
+    private var current: Int? { let r = list.selectedRow; return r >= 0 && r < entries.count ? r : nil }
     private func fill() {
-        let b = current.map { c.settings.buttons[$0] }
+        let b = current.map { entries[$0] }
         let on = b != nil && b!.icon != "-"
         for f in [title, command, iconField] { f.isEnabled = on }
         commands.isEnabled = on; colored.isEnabled = on
@@ -75,10 +94,11 @@ final class EnCustomize: NSObject, NSTableViewDataSource, NSTableViewDelegate, N
     private func commit() { c.save(); c.apply() }
     private func edit(_ change: (inout EnButton) -> Void) {
         guard let r = current else { return }
-        change(&c.settings.buttons[r]); commit()
-        list.reloadData(forRowIndexes: [r], columnIndexes: [0]); preview.image = EnController.icon(c.settings.buttons[r], size: 28)
+        change(&entries[r]); commit()
+        list.reloadData(forRowIndexes: [r], columnIndexes: [0]); preview.image = EnController.icon(entries[r], size: 28)
     }
     func controlTextDidChange(_ n: Notification) {
+        if n.object as? NSTextField === scriptName { return }
         edit { b in b.title = title.stringValue; b.command = command.stringValue; b.icon = iconField.stringValue == "-" ? "" : iconField.stringValue }
     }
     @objc private func pickCommand() {
@@ -94,17 +114,106 @@ final class EnCustomize: NSObject, NSTableViewDataSource, NSTableViewDelegate, N
     @objc private func colorChanged() { edit { $0.color = colored.state == .on ? well.color.hexString : "" }; well.isEnabled = colored.state == .on }
     @objc private func wellChanged() { edit { $0.color = well.color.hexString } }
     private func insert(_ b: EnButton) {
-        let i = (current ?? c.settings.buttons.count - 1) + 1
-        c.settings.buttons.insert(b, at: i); commit(); list.reloadData(); list.selectRowIndexes([i], byExtendingSelection: false); list.scrollRowToVisible(i); fill()
+        let i = (current ?? entries.count - 1) + 1
+        entries.insert(b, at: i); commit(); list.reloadData(); list.selectRowIndexes([i], byExtendingSelection: false); list.scrollRowToVisible(i); fill()
     }
     @objc private func add() { insert(EnButton("Neu", "Reload", "star")) }
     @objc private func addSeparator() { insert(.separator) }
-    @objc private func remove() { if let r = current { c.settings.buttons.remove(at: r); commit(); list.reloadData(); fill() } }
+    @objc private func remove() { if let r = current { entries.remove(at: r); commit(); list.reloadData(); fill() } }
     @objc private func moveUp() { shift(-1) }
     @objc private func moveDown() { shift(1) }
     private func shift(_ d: Int) {
-        guard let r = current, c.settings.buttons.indices.contains(r + d) else { return }
-        c.settings.buttons.swapAt(r, r + d); commit(); list.reloadData(); list.selectRowIndexes([r + d], byExtendingSelection: false)
+        guard let r = current, entries.indices.contains(r + d) else { return }
+        entries.swapAt(r, r + d); commit(); list.reloadData(); list.selectRowIndexes([r + d], byExtendingSelection: false)
+    }
+
+    // MARK: Tasten
+    private let keyTable = NSTableView()
+    private let keyNote = NSTextField(wrappingLabelWithString: "")
+    private var shortcuts: [EnShortcut] { EnController.shortcuts(c.settings) }
+    private func keysPage() -> NSView {
+        for (id, name, w) in [("title", "Aktion", 300.0), ("key", "Taste", 220.0)] { let col = NSTableColumn(identifier: .init(id)); col.title = name; col.width = w; keyTable.addTableColumn(col) }
+        keyTable.dataSource = self; keyTable.delegate = self; keyTable.rowHeight = 22; keyTable.usesAlternatingRowBackgroundColors = true
+        let sc = NSScrollView(); sc.documentView = keyTable; sc.hasVerticalScroller = true; sc.borderType = .bezelBorder
+        sc.widthAnchor.constraint(equalToConstant: 580).isActive = true; sc.heightAnchor.constraint(equalToConstant: 330).isActive = true
+        keyNote.font = .systemFont(ofSize: 11); keyNote.widthAnchor.constraint(equalToConstant: 580).isActive = true
+        return column([sc, keyNote, button("Alle Tasten auf Standard", #selector(resetKeys))])
+    }
+    private func keyCell(_ column: String, _ row: Int) -> NSView {
+        let e = shortcuts[row]
+        if column == "title" { return NSTextField(labelWithString: e.title) }
+        let f = NSTextField(string: EnController.key(for: e, c.settings)); f.identifier = .init(e.command); f.target = self; f.action = #selector(keyEdited(_:))
+        (f.cell as? NSTextFieldCell)?.sendsActionOnEndEditing = true
+        f.setAccessibilityLabel("Taste für \(e.title)"); return f
+    }
+    @objc private func keyEdited(_ f: NSTextField) {
+        guard let e = shortcuts.first(where: { $0.command == f.identifier?.rawValue }) else { return }
+        let text = f.stringValue.trimmingCharacters(in: .whitespaces)
+        if text == EnController.key(for: e, c.settings) { return }
+        var value = ""
+        if !text.isEmpty {
+            guard let p = EnKeys.parse(text) else {
+                keyNote.stringValue = "„\(text)“ geht nicht. Beispiele: cmd+shift+k, ctrl+alt+1, f6. Ohne cmd oder ctrl nur F-Tasten."
+                f.stringValue = EnController.key(for: e, c.settings); return
+            }
+            value = EnKeys.text(p.key, p.mods)
+        }
+        let other = shortcuts.filter { $0.command != e.command && !value.isEmpty && EnController.key(for: $0, c.settings) == value }
+        other.forEach { c.settings.keys[$0.command] = "" }
+        c.settings.keys[e.command] = value == e.standard ? nil : value
+        keyNote.stringValue = other.isEmpty ? "" : "\(value) war bei „\(other.map { $0.title }.joined(separator: ", "))“ und wurde dort entfernt."
+        commit(); keyTable.reloadData()
+    }
+    @objc private func resetKeys() { c.settings.keys = [:]; keyNote.stringValue = ""; commit(); keyTable.reloadData() }
+
+    // MARK: Skripte
+    private let scriptTable = NSTableView(), scriptName = NSTextField(), scriptBody = NSTextView()
+    private var scriptNames: [String] { c.settings.scripts.keys.sorted() }
+    private var script: String? { let r = scriptTable.selectedRow; return r >= 0 && r < scriptNames.count ? scriptNames[r] : nil }
+    private func scriptsPage() -> NSView {
+        let col = NSTableColumn(identifier: .init("s")); col.width = 160; scriptTable.addTableColumn(col); scriptTable.headerView = nil; scriptTable.dataSource = self; scriptTable.delegate = self
+        let sc = NSScrollView(); sc.documentView = scriptTable; sc.hasVerticalScroller = true; sc.borderType = .bezelBorder
+        sc.widthAnchor.constraint(equalToConstant: 180).isActive = true; sc.heightAnchor.constraint(equalToConstant: 330).isActive = true
+        scriptName.placeholderString = "Name"; scriptName.widthAnchor.constraint(equalToConstant: 400).isActive = true
+        scriptBody.isRichText = false; scriptBody.font = .userFixedPitchFont(ofSize: 11); scriptBody.isAutomaticQuoteSubstitutionEnabled = false
+        scriptBody.isAutomaticDashSubstitutionEnabled = false; scriptBody.isAutomaticTextReplacementEnabled = false
+        let body = NSScrollView(); body.documentView = scriptBody; body.hasVerticalScroller = true; body.borderType = .bezelBorder
+        scriptBody.frame = NSRect(x: 0, y: 0, width: 400, height: 240); scriptBody.autoresizingMask = .width
+        body.widthAnchor.constraint(equalToConstant: 400).isActive = true; body.heightAnchor.constraint(equalToConstant: 240).isActive = true
+        let help = NSTextField(wrappingLabelWithString: "zsh. \"$@\" sind die markierten Dateien, $SOURCE und $DEST die Ordner der beiden Lister. Die Ausgabe steht im Protokoll.")
+        help.font = .systemFont(ofSize: 11); help.textColor = .secondaryLabelColor; help.widthAnchor.constraint(equalToConstant: 400).isActive = true
+        return column([row([sc, column([scriptName, body, help, button("Skript speichern", #selector(saveScript))])]),
+                       row([button("Neu", #selector(addScript)), button("Entfernen", #selector(removeScript))])])
+    }
+    private func fillScript() {
+        scriptName.stringValue = script ?? ""; scriptBody.string = script.flatMap { c.settings.scripts[$0] } ?? ""
+        scriptName.isEnabled = script != nil; scriptBody.isEditable = script != nil
+    }
+    private func selectScript(_ name: String) {
+        scriptTable.reloadData(); if let i = scriptNames.firstIndex(of: name) { scriptTable.selectRowIndexes([i], byExtendingSelection: false) }
+        fillScript()
+    }
+    @objc private func addScript() {
+        var n = "Neues Skript", i = 2
+        while c.settings.scripts[n] != nil { n = "Neues Skript \(i)"; i += 1 }
+        c.settings.scripts[n] = "for f in \"$@\"; do\n  echo \"$f\"\ndone\n"; commit(); selectScript(n)
+    }
+    @objc private func saveScript() {
+        guard let old = script else { return }
+        let n = scriptName.stringValue.replacingOccurrences(of: "\"", with: "").trimmingCharacters(in: .whitespaces)
+        guard !n.isEmpty, n == old || c.settings.scripts[n] == nil else { NSSound.beep(); return }
+        if n != old {                       // Verweise auf den alten Namen mitnehmen
+            let from = EnController.scriptCommand(old), to = EnController.scriptCommand(n)
+            func move(_ l: inout [EnButton]) { for i in l.indices where l[i].command == from { l[i].command = to } }
+            move(&c.settings.buttons); move(&c.settings.contextMenu); move(&c.settings.userMenu)
+            if let k = c.settings.keys.removeValue(forKey: from) { c.settings.keys[to] = k }
+            c.settings.scripts[old] = nil
+        }
+        c.settings.scripts[n] = scriptBody.string; commit(); selectScript(n)
+    }
+    @objc private func removeScript() {
+        guard let n = script else { return }
+        c.settings.scripts[n] = nil; c.settings.keys[EnController.scriptCommand(n)] = nil; commit(); scriptTable.reloadData(); fillScript()
     }
 
     // MARK: Farben
@@ -170,10 +279,10 @@ final class EnCustomize: NSObject, NSTableViewDataSource, NSTableViewDelegate, N
         guard p.runModal() == .OK, let u = p.url else { return }
         guard let s = EnStore.load(u) else { let a = NSAlert(); a.messageText = "Keine gültige Einstellungsdatei"; a.runModal(); return }
         // Fremde Dateien können Shell-Befehle mitbringen: vorher zeigen
-        let runs = s.buttons.filter { EnCommand($0.command)?.name == "Run" }
+        let runs = EnController.shellEntries(s)
         if !runs.isEmpty {
-            let a = NSAlert(); a.messageText = "Die Datei enthält Knöpfe, die Shell-Befehle ausführen"
-            a.informativeText = runs.map { "\($0.title): \($0.command)" }.joined(separator: "\n")
+            let a = NSAlert(); a.messageText = "Die Datei enthält Einträge, die Shell-Befehle ausführen"
+            a.informativeText = runs.joined(separator: "\n")
             a.addButton(withTitle: "Abbrechen"); a.addButton(withTitle: "Trotzdem importieren")
             if a.runModal() != .alertSecondButtonReturn { return }
         }
@@ -186,7 +295,7 @@ final class EnCustomize: NSObject, NSTableViewDataSource, NSTableViewDelegate, N
     }
 
     private func sync() {
-        list.reloadData(); fill()
+        list.reloadData(); fill(); keyTable.reloadData(); scriptTable.reloadData(); fillScript()
         for (k, w) in wells { w.color = c.settings.color(k) }
         for (i, b) in checks.enumerated() { b.state = c.settings[keyPath: EnCustomize.switches[i].1] ? .on : .off }
         for b in columnChecks { b.state = c.settings.columns.contains(b.identifier!.rawValue) ? .on : .off }

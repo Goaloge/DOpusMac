@@ -629,6 +629,23 @@ if args.contains("--selftest") {
         check("EN Konfliktvergleich", EnConflictDialog.summary(old, new) == "Ziel ist neuer · Quelle ist größer · Inhalt verschieden" && !EnConflictDialog.isNewer(old, than: new))
         try? fm.removeItem(at: td)
     }
+    do {
+        check("EN Taste lesen", EnKeys.parse("cmd+shift+k")?.key == "k" && EnKeys.parse("F5")?.mods == [] && EnKeys.parse("k") == nil && EnKeys.parse("shift+a") == nil && EnKeys.parse("cmd+xy") == nil)
+        check("EN Taste Standard", EnController.menuEntries.allSatisfy { e in EnKeys.parse(EnKeys.text(e.2, e.3)).map { $0.key == e.2 && $0.mods == e.3 } ?? false })
+        var s = EnSettings(); s.userMenu = [EnButton("Mein", "Go PATH=~", ""), .separator]; s.scripts = ["Zähle": "echo $#"]
+        s.keys = ["Go PATH=~": "cmd+r"]
+        let m = NSMenu(); EnController.fill(m, s)
+        let own = m.items.first { $0.title == "Eigene" }?.submenu?.items.first
+        check("EN eigenes Menü", own?.title == "Mein" && own?.keyEquivalent == "r" && m.items.first { $0.title == "Neu einlesen" }?.keyEquivalent == "")
+        check("EN Skripte im Menü", m.items.first { $0.title == "Skripte" }?.submenu?.items.map { $0.title } == ["Skript: Zähle"])
+        check("EN Skript-Befehl", EnCommand(EnController.scriptCommand("Zähle mit Leerzeichen"))?.args["NAME"] == "Zähle mit Leerzeichen")
+        check("EN Import-Warnung", EnController.shellEntries(s).count == 1 && EnController.shellEntries(EnSettings()).isEmpty)
+        let out = Pipe(), pr = Process(); pr.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        pr.arguments = ["-c", EnController.scriptText("print -r -- \"$1|$SOURCE\"", source: "/a b'c", dest: "/d"), "t", "x $(echo nein)"]
+        pr.standardOutput = out; try! pr.run(); pr.waitUntilExit()
+        check("EN Skript Parameter", String(data: out.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) == "x $(echo nein)|/a b'c\n")
+        check("EN Menüs speichern", (try? JSONDecoder().decode(EnSettings.self, from: JSONEncoder().encode(s))) == s)
+    }
     check("EN neue Befehle", ["ToggleMeta", "ToggleUtility", "ToggleDualTree", "Swap", "Duplicate", "Search"].allSatisfy { EnCommand($0) != nil })
     try? en_efm.removeItem(at: en_ed)
     print(fails == 0 ? "ALLE OK" : "\(fails) FEHLER"); exit(fails == 0 ? 0 : 1)

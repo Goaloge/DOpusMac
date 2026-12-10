@@ -357,6 +357,10 @@ final class EnPane: NSView, NSMenuDelegate, NSTableViewDataSource, NSTableViewDe
             m.addItem(.separator())
             for l in EnLabel.all { add("Farbmarke \(l.name)", "Label COLOR=\(l.name)") }
             add("Farbmarke entfernen", "Label COLOR=keine")
+            if !s.contextMenu.isEmpty { m.addItem(.separator()) }
+            for e in s.contextMenu { if e.icon == "-" { m.addItem(.separator()) } else { add(e.title, e.command) } }
+            if !s.scripts.isEmpty { m.addItem(.separator()) }
+            for n in s.scripts.keys.sorted() { add("Skript: \(n)", EnController.scriptCommand(n)) }
             m.addItem(.separator())
         } else {
             for (id, title) in [("size", "Größe"), ("date", "Geändert"), ("kind", "Art")] { add(title, "column:" + id, on: columns.contains(id)) }
