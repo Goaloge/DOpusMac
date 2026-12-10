@@ -540,6 +540,45 @@ if args.contains("--selftest") {
     var enL_n = EnSettings(); enL_n.layouts["Büro 1"] = enL_l.layout
     check("EN Layout speichern", (try? JSONDecoder().decode(EnSettings.self, from: JSONEncoder().encode(enL_n)))?.layouts["Büro 1"] == enL_l.layout)
     check("EN Layout-Befehl", EnCommand("LoadLayout NAME=\"Büro 1\"")?.args["NAME"] == "Büro 1")
+    do {
+        let td = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("dopus-tools-\(getpid())"), fm = FileManager.default
+        func put(_ p: String, _ s: String, age: Double = 0) -> URL {
+            let u = td.appendingPathComponent(p); try! fm.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try! s.write(to: u, atomically: true, encoding: .utf8)
+            if age != 0 { try! fm.setAttributes([.modificationDate: Date().addingTimeInterval(-age)], ofItemAtPath: u.path) }
+            return u
+        }
+        func text(_ p: String) -> String { (try? String(contentsOf: td.appendingPathComponent(p), encoding: .utf8)) ?? "" }
+        let a = put("r/a.txt", "A"), b = put("r/b.txt", "B"); _ = put("r/c.txt", "C")
+        var rule = EnRenameRule(); rule.template = "bild_{n}"; rule.digits = 3
+        check("EN Umbenennen Muster", EnRename.preview([a, b], rule).map { $0.newName } == ["bild_001.txt", "bild_002.txt"])
+        rule = EnRenameRule(); rule.find = "a|b"; rule.replace = "c"; rule.regex = true
+        check("EN Umbenennen Kollision", EnRename.preview([a, b], rule).allSatisfy { $0.problem != nil } && EnRename.preview([a], rule)[0].problem == "Existiert schon")
+        check("EN Umbenennen abgelehnt", EnRename.apply(EnRename.preview([a], rule)).done.isEmpty && text("r/c.txt") == "C")
+        let swap = EnRename.apply([EnRenameItem(url: a, newName: "b.txt", problem: nil), EnRenameItem(url: b, newName: "a.txt", problem: nil)])
+        let swapped = text("r/a.txt") == "B" && text("r/b.txt") == "A"
+        check("EN Umbenennen tauschen und zurück", swapped && EnOps.undo(swap.done).errors.isEmpty && text("r/a.txt") == "A" && text("r/b.txt") == "B")
+
+        let s = td.appendingPathComponent("s"), d = td.appendingPathComponent("d")
+        _ = put("s/neu.txt", "1"); _ = put("s/sub/tief.txt", "2"); _ = put("s/gleich.txt", "g", age: 100); _ = put("d/gleich.txt", "g", age: 100)
+        _ = put("s/q.txt", "frisch"); _ = put("d/q.txt", "alt", age: 500); _ = put("s/z.txt", "alt", age: 500); _ = put("d/z.txt", "ziel-neu"); _ = put("d/extra.txt", "x")
+        let up = EnSync.compare(s, d, mode: .update)!
+        check("EN Abgleich Vorschau", up.map { "\($0.path):\($0.action == .toDest ? "d" : "k")" } == ["neu.txt:d", "q.txt:d", "sub:d", "z.txt:k"])
+        let mir = EnSync.compare(s, d, mode: .mirror)!
+        check("EN Abgleich Spiegeln", mir.contains { $0.path == "extra.txt" && $0.action == .trash } && mir.contains { $0.path == "z.txt" && $0.action == .toDest })
+        check("EN Abgleich beide", EnSync.compare(s, d, mode: .both)!.filter { $0.action == .toSource }.map { $0.path } == ["extra.txt", "z.txt"])
+        check("EN Abgleich Schutz", EnSync.compare(td.appendingPathComponent("fehlt"), d, mode: .mirror) == nil && EnSync.compare(s, s.appendingPathComponent("sub"), mode: .update) == nil)
+        let ran = EnSync.run(up, s, d)
+        check("EN Abgleich ausführen", ran.errors.isEmpty && text("d/q.txt") == "frisch" && text("d/sub/tief.txt") == "2" && text("d/z.txt") == "ziel-neu" && text("d/extra.txt") == "x")
+
+        let x = put("u/1.bin", "gleicher inhalt"), y = put("u/2.bin", "gleicher inhalt"); _ = put("u/3.bin", "anderer inhalt!"); _ = put("u/leer", ""); _ = put("u/leer2", "")
+        let g = EnDuplicates.find([td.appendingPathComponent("u"), td.appendingPathComponent("u")])
+        check("EN Duplikate", g.count == 1 && g[0].map { $0.lastPathComponent } == ["1.bin", "2.bin"])
+        check("EN Duplikate Schutz", EnDuplicates.safeToTrash(g, marked: Set(g[0])) == nil && EnDuplicates.safeToTrash(g, marked: [g[0][1]]) == [g[0][1]])
+        try! "geändert".write(to: x, atomically: true, encoding: .utf8)
+        check("EN Duplikate geändert", EnDuplicates.safeToTrash(g, marked: [g[0][1]]) == nil && fm.fileExists(atPath: y.path))
+        try? fm.removeItem(at: td)
+    }
     check("EN neue Befehle", ["ToggleMeta", "ToggleUtility", "ToggleDualTree", "Swap", "Duplicate", "Search"].allSatisfy { EnCommand($0) != nil })
     try? en_efm.removeItem(at: en_ed)
     print(fails == 0 ? "ALLE OK" : "\(fails) FEHLER"); exit(fails == 0 ? 0 : 1)

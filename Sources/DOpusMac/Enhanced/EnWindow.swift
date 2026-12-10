@@ -32,6 +32,26 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
     private let viewBar = NSStackView(), metaBox = NSStackView(), metaText = NSTextField(wrappingLabelWithString: ""), tagField = NSTextField()
     private var utility: EnUtility!
     private var metaURL: URL?
+    private var tools: [EnToolWindow] = []
+    private let extraMenu = NSPopUpButton(frame: .zero, pullsDown: true)
+    var busy: Bool { running > 0 }
+    var cancelFlag: Bool { get { cancel } set { cancel = newValue } }
+    func begin() { if running == 0 { cancel = false }; running += 1 }
+    func end() { running -= 1 }
+    /// Ergebnis eines Werkzeugs: merken (für Rückgängig), melden, neu einlesen.
+    func record(_ done: [(from: URL, to: URL)], _ text: String) {
+        if !done.isEmpty { history.append(done) }
+        message(text); EnController.all.forEach { $0.refresh() }; if !EnController.all.contains(where: { $0 === self }) { refresh() }
+    }
+    private func openTool(_ t: EnToolWindow) {
+        tools.removeAll { !$0.window.isVisible }; tools.append(t); t.show()
+    }
+    private func buildExtraMenu() {
+        extraMenu.removeAllItems(); extraMenu.addItem(withTitle: "Extras")
+        for (title, cmd) in [("Mehrfach-Umbenennen …", "BatchRename"), ("Ordner synchronisieren …", "Sync"), ("Duplikate finden …", "Duplicates")] {
+            let i = NSMenuItem(title: title, action: #selector(layoutPicked(_:)), keyEquivalent: ""); i.target = self; i.representedObject = cmd; extraMenu.menu!.addItem(i)
+        }
+    }
     var undoDescriptions: [String] {
         history.reversed().map { h in "\(h.count) × \(h[0].from.lastPathComponent)  →  \(h[0].to.deletingLastPathComponent().path)" }
     }
@@ -59,6 +79,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
     }
     func windowWillClose(_ n: Notification) {
         customize?.window.close()
+        tools.forEach { $0.window.close() }
         DispatchQueue.main.async { EnController.all.removeAll { $0 === self } }
     }
 
@@ -172,6 +193,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
             viewBar.addArrangedSubview(b)
         }
         viewBar.addArrangedSubview(NSView())
+        buildExtraMenu(); viewBar.addArrangedSubview(extraMenu)
         buildLayoutMenu(); viewBar.addArrangedSubview(layoutMenu)
         let n = NSButton(title: "Neues Fenster", target: self, action: #selector(newWindowClicked)); n.bezelStyle = .recessed
         n.image = NSImage(systemSymbolName: "macwindow.badge.plus", accessibilityDescription: nil); n.imagePosition = .imageLeading
@@ -404,6 +426,16 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
             guard settings.dual else { return }
             let a = panes[0].url, b = panes[1].url
             panes[0].go(b); panes[1].go(a)
+        case "BatchRename":
+            guard need() else { return }
+            openTool(EnRenameWindow(self, files: sel))
+        case "Sync":
+            guard settings.dual else { message("Zum Abgleichen beide Lister einschalten"); return }
+            openTool(EnSyncWindow(self, source: p.url, dest: dest.url))
+        case "Duplicates":
+            // Markierte Ordner, sonst der Quellordner
+            let dirs = p.selection.filter { $0.isDir }.map { $0.url }
+            openTool(EnDuplicateWindow(self, roots: dirs.isEmpty ? [p.url] : dirs))
         case "NewWindow":
             let n = EnController(settings: settings)
             var f = frameList; f[0] += 30; f[1] -= 30
@@ -485,7 +517,8 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         ("Metadaten", "ToggleMeta", "\u{F70C}", []), ("Werkzeugbereich", "ToggleUtility", "u", [.command, .option]), ("Suchen …", "Search", "f", .command), ("Zwei Lister", "ToggleDual", "d", [.command, .option]),
         ("Lister übereinander", "ToggleVertical", "v", [.command, .option]), ("Symbole/Details", "ToggleView", "i", [.command, .option]),
         ("Versteckte Dateien", "ToggleHidden", ".", [.command, .shift]), ("Lister tauschen", "Swap", "s", [.command, .option]), ("Im anderen Lister zeigen", "Duplicate", "o", [.command, .option]),
-        ("Neues Fenster", "NewWindow", "n", .command), ("Layout speichern …", "SaveLayout", "s", [.command, .shift]),
+        ("Mehrfach-Umbenennen …", "BatchRename", "r", [.command, .shift]), ("Ordner synchronisieren …", "Sync", "a", [.command, .shift]),
+        ("Duplikate finden …", "Duplicates", "d", [.command, .shift]), ("Neues Fenster", "NewWindow", "n", .command), ("Layout speichern …", "SaveLayout", "s", [.command, .shift]),
         ("Anpassen …", "Customize", ",", .command)]
     @objc func menuCommand(_ m: NSMenuItem) { if let c = m.representedObject as? String { run(c) } }
     func validateMenuItem(_ m: NSMenuItem) -> Bool { window.isKeyWindow }

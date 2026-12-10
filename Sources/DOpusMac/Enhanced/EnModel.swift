@@ -59,7 +59,7 @@ struct EnSettings: Codable, Equatable {
         EnButton("Zurück", "Back", "chevron.left"), EnButton("Vor", "Forward", "chevron.right"), EnButton("Hoch", "Up", "arrow.up"), .separator,
         EnButton("Kopieren", "Copy", "doc.on.doc"), EnButton("Verschieben", "Move", "arrow.right"), EnButton("Ordner", "MakeDir", "folder.badge.plus"),
         EnButton("Umbenennen", "Rename", "pencil"), EnButton("Löschen", "Delete", "trash"), EnButton("Rückgängig", "Undo", "arrow.uturn.backward"), .separator,
-        EnButton("Packen", "Zip", "archivebox"), EnButton("Vorschau", "TogglePreview", "eye"), EnButton("Ansicht", "ToggleView", "square.grid.2x2"),
+        EnButton("Packen", "Zip", "archivebox"), EnButton("Abgleichen", "Sync", "arrow.triangle.2.circlepath"), EnButton("Vorschau", "TogglePreview", "eye"), EnButton("Ansicht", "ToggleView", "square.grid.2x2"),
         EnButton("Anpassen", "Customize", "gearshape"), EnButton("Retro", "Retro", "gamecontroller", "#E87722")]
 
     init() {}
@@ -126,7 +126,7 @@ struct EnCommand: Equatable {
     var args: [String: String] = [:]
     var flags: Set<String> = []
     static let all = ["Back", "Forward", "Up", "Go", "Reload", "Copy", "Move", "MakeDir", "Rename", "Delete", "Undo", "Zip", "Open", "Reveal",
-        "CopyPath", "NewTab", "CloseTab", "ToggleTree", "TogglePreview", "ToggleDual", "ToggleVertical", "ToggleView", "ToggleHidden", "ToggleDualTree", "ToggleMeta", "ToggleUtility", "Search", "Swap", "Duplicate", "NewWindow", "SaveLayout", "LoadLayout", "DeleteLayout", "Customize", "Retro", "Run"]
+        "CopyPath", "NewTab", "CloseTab", "ToggleTree", "TogglePreview", "ToggleDual", "ToggleVertical", "ToggleView", "ToggleHidden", "ToggleDualTree", "ToggleMeta", "ToggleUtility", "Search", "Swap", "Duplicate", "BatchRename", "Sync", "Duplicates", "NewWindow", "SaveLayout", "LoadLayout", "DeleteLayout", "Customize", "Retro", "Run"]
     init?(_ text: String) {
         var tokens: [String] = [], cur = "", quoted = false, has = false
         for ch in text {
