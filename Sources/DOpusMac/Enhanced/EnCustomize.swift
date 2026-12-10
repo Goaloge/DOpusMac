@@ -233,7 +233,7 @@ final class EnCustomize: NSObject, NSTableViewDataSource, NSTableViewDelegate, N
 
     // MARK: Ansicht
     private static let switches: [(String, WritableKeyPath<EnSettings, Bool>)] = [("Werkzeugleiste", \.showToolbar), ("Beschriftungen unter Symbolen", \.showLabels),
-        ("Ordnerbaum", \.showTree), ("Vorschaubereich", \.showPreview), ("Zwei Lister", \.dual), ("Je Lister ein Baum", \.dualTree), ("Metadatenbereich", \.showMeta), ("Werkzeugbereich unten", \.showUtility),
+        ("Ordnerbaum", \.showTree), ("Vorschaubereich", \.showPreview), ("Zwei Lister", \.dual), ("Je Lister ein Baum", \.dualTree), ("Metadatenbereich", \.showMeta), ("Werkzeugbereich unten", \.showUtility), ("Datei-Stack", \.showStack),
         ("Fensterleiste (Umschalter)", \.showViewBar), ("Knöpfe in der Pfadleiste", \.showPathButtons), ("Lister übereinander", \.vertical), ("Versteckte Dateien zeigen", \.showHidden)]
     private var checks: [NSButton] = [], columnChecks: [NSButton] = []
     private let favorites = NSTextView()

@@ -50,6 +50,7 @@ struct EnSettings: Codable, Equatable {
     var showMeta = false
     var showUtility = false
     var utilityTab = 0
+    var showStack = true
     var fontSize = 13.0
     var iconSize = 20.0
     var favorites = ["~", "~/Desktop", "~/Documents", "~/Downloads", "/Applications"]
@@ -82,6 +83,7 @@ struct EnSettings: Codable, Equatable {
         iconSize = v(.iconSize, s.iconSize); favorites = v(.favorites, s.favorites); tabs = v(.tabs, s.tabs)
         showViewBar = v(.showViewBar, s.showViewBar); showPathButtons = v(.showPathButtons, s.showPathButtons); dualTree = v(.dualTree, s.dualTree)
         showMeta = v(.showMeta, s.showMeta); showUtility = v(.showUtility, s.showUtility); utilityTab = v(.utilityTab, s.utilityTab)
+        showStack = v(.showStack, s.showStack)
         layouts = v(.layouts, s.layouts)
         contextMenu = v(.contextMenu, s.contextMenu); userMenu = v(.userMenu, s.userMenu); keys = v(.keys, s.keys); scripts = v(.scripts, s.scripts)
         servers = v(.servers, s.servers)

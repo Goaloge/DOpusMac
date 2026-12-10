@@ -179,7 +179,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
     // MARK: Aufbau aus den Einstellungen
     func apply() {
         buildToolbar(); buildTree(); buildViewBar(); utility.apply()
-        viewBar.isHidden = !settings.showViewBar; utility.isHidden = !settings.showUtility; stack.update()
+        viewBar.isHidden = !settings.showViewBar; utility.isHidden = !settings.showUtility; stack.isHidden = !settings.showStack; stack.update()
         viewBar.layer?.backgroundColor = settings.color("panel").cgColor; metaText.textColor = settings.color("panelText")
         preview.isHidden = !settings.showPreview; if !settings.showPreview { code.isHidden = true }; info.isHidden = settings.showMeta; metaBox.isHidden = !settings.showMeta
         side.layer?.backgroundColor = settings.color("panel").cgColor
@@ -499,6 +499,8 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         case "ToggleUtility": toggle(\.showUtility)
         case "AddToStack":
             guard need() else { return }
+            // Wer etwas hineinlegt, will den Stack auch sehen
+            if !settings.showStack { toggle(\.showStack) }
             let n = EnStack.add(sel); EnStack.reload()
             if n == 0 { message("Nichts Neues für den Datei-Stack (Dateien aus Archiven erst herauskopieren)") }
         case "Search":
