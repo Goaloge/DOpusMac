@@ -54,7 +54,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
     }
     private func buildExtraMenu() {
         extraMenu.removeAllItems(); extraMenu.addItem(withTitle: "Extras")
-        for (title, cmd) in [("Mehrfach-Umbenennen …", "BatchRename"), ("Ordner synchronisieren …", "Sync"), ("Duplikate finden …", "Duplicates"), ("Server (SFTP/FTP) …", "Server"), ("Metadaten (EXIF) …", "Metadata"), ("Bilder bearbeiten …", "Images"), ("Audio-Tags …", "AudioTags"), ("Ordner-Überwachung …", "Watch"), ("Fenster zusammensetzen …", "Compose"), ("Als Administrator ins Ziel kopieren", "Admin DO=copy"), ("Als Administrator ins Ziel verschieben", "Admin DO=move"), ("Als Administrator in den Papierkorb", "Admin DO=trash"), ("Auswählen nach …", "SelectBy"), ("Speicherplatz …", "SizeBrowser"), ("Terminal hier öffnen", "Terminal"), ("Zu Favoriten hinzufügen", "AddFavorite"), ("In den Datei-Stack legen", "AddToStack"), ("Kurzbefehle …", "Shortcuts"), ("Flache Ansicht", "Flat"), ("Miniaturen an/aus", "Thumbnails"), ("Miniaturen klein", "Thumbnails SIZE=64"), ("Miniaturen groß", "Thumbnails SIZE=160"), ("Ansicht für diesen Ordner merken", "RememberView"), ("Gemerkte Ansicht vergessen", "ForgetView")] {
+        for (title, cmd) in [("Mehrfach-Umbenennen …", "BatchRename"), ("Ordner synchronisieren …", "Sync"), ("Duplikate finden …", "Duplicates"), ("Server (SFTP/FTP) …", "Server"), ("Metadaten (EXIF) …", "Metadata"), ("Bilder bearbeiten …", "Images"), ("Audio-Tags …", "AudioTags"), ("Ordner-Überwachung …", "Watch"), ("Fenster zusammensetzen …", "Compose"), ("Neue Datei …", "NewFile"), ("Entpacken", "Extract"), ("In ZIP-Archiv legen …", "AddToZip"), ("Alias anlegen", "MakeAlias"), ("Symlink anlegen", "MakeLink"), ("Prüfsummen …", "Checksum"), ("Teilen …", "Share"), ("Per AirDrop senden", "AirDrop"), ("Ordnergrößen an/aus", "FolderSizes"), ("Spaltenansicht an/aus", "ToggleColumns"), ("Als Administrator ins Ziel kopieren", "Admin DO=copy"), ("Als Administrator ins Ziel verschieben", "Admin DO=move"), ("Als Administrator in den Papierkorb", "Admin DO=trash"), ("Auswählen nach …", "SelectBy"), ("Speicherplatz …", "SizeBrowser"), ("Terminal hier öffnen", "Terminal"), ("Zu Favoriten hinzufügen", "AddFavorite"), ("In den Datei-Stack legen", "AddToStack"), ("Kurzbefehle …", "Shortcuts"), ("Flache Ansicht", "Flat"), ("Miniaturen an/aus", "Thumbnails"), ("Miniaturen klein", "Thumbnails SIZE=64"), ("Miniaturen groß", "Thumbnails SIZE=160"), ("Ansicht für diesen Ordner merken", "RememberView"), ("Gemerkte Ansicht vergessen", "ForgetView")] {
             let i = NSMenuItem(title: title, action: #selector(layoutPicked(_:)), keyEquivalent: ""); i.target = self; i.representedObject = cmd; extraMenu.menu!.addItem(i)
         }
     }
@@ -417,7 +417,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         func need() -> Bool { if sel.isEmpty { message("Nichts markiert") }; return !sel.isEmpty }
         func toggle(_ k: WritableKeyPath<EnSettings, Bool>) { settings[keyPath: k].toggle(); save(); apply() }
         // Archive sind nur lesbar: nichts darin ändern
-        if ["MakeDir", "Rename", "Delete", "BatchRename", "Label", "Images", "AudioTags"].contains(c.name) && EnArchive.contains(p.url)
+        if ["MakeDir", "Rename", "Delete", "BatchRename", "Label", "Images", "AudioTags", "NewFile"].contains(c.name) && EnArchive.contains(p.url)
             || c.name == "Sync" && EnArchive.contains(dest.url) {
             message("Archive sind nur lesbar. Kopiere die Dateien heraus, um sie zu ändern."); return
         }
@@ -447,6 +447,64 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
                     self?.message(error ?? "Als Administrator erledigt")
                 }
             } catch { message(error.localizedDescription) }
+        case "FolderSizes": settings.folderSizes.toggle(); save(); panes.forEach { $0.apply(); $0.read() }; note("Ordnergrößen " + (settings.folderSizes ? "an" : "aus"))
+        case "ToggleColumns":
+            settings.columnView[source].toggle(); if settings.columnView[source] { settings.iconView[source] = false }
+            save(); p.flat = false; p.apply(); p.read()
+        case "NewFile":
+            guard let n = validName(c.args["NAME"] ?? ask("Name der neuen Datei", "Neue Datei.txt")) else { return }
+            do { let u = try EnFiles.newFile(n, in: p.url); refresh(); p.select(u) } catch { alert(error.localizedDescription) }
+        case "MakeLink", "MakeAlias":
+            guard need() else { return }
+            let to = settings.dual ? dest.url : p.url
+            if EnArchive.contains(to) || sel.contains(where: { EnArchive.contains($0) }) { message("Nicht mit Dateien in Archiven"); return }
+            do { for u in sel { if c.name == "MakeLink" { try EnFiles.symlink(u, in: to) } else { try EnFiles.alias(u, in: to) } } } catch { alert(error.localizedDescription) }
+            refresh(); note("Angelegt in \(to.lastPathComponent)")
+        case "Extract":
+            let archives = sel.filter { EnArchive.isArchive($0) }
+            guard !archives.isEmpty else { message("Erst ein Archiv markieren"); return }
+            let to = settings.dual ? dest.url : p.url
+            if EnArchive.contains(to) { message("In ein Archiv kann nicht entpackt werden"); return }
+            note("Entpacke …")
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                var errors: [String] = []
+                for a in archives { do { _ = try EnFiles.unpack(a, to: to) } catch { errors.append(error.localizedDescription) } }
+                DispatchQueue.main.async {
+                    guard let s = self else { return }
+                    if !errors.isEmpty { s.alert(errors.joined(separator: "\n")) }
+                    s.note("\(archives.count - errors.count) Archive entpackt nach \(to.lastPathComponent)"); s.refresh()
+                }
+            }
+        case "AddToZip":
+            guard need() else { return }
+            // Ziel: das im anderen Lister markierte ZIP, sonst eines auswählen
+            var zip = settings.dual ? dest.selection.map { $0.url }.first { $0.pathExtension.lowercased() == "zip" } : nil
+            if zip == nil {
+                let o = NSOpenPanel(); o.directoryURL = dest.url; o.allowedContentTypes = [.zip]; o.message = "In welches ZIP-Archiv legen?"
+                guard o.runModal() == .OK else { return }
+                zip = o.url
+            }
+            guard let z = zip, !EnArchive.contains(z) else { return }
+            note("Ergänze \(z.lastPathComponent) …")
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                let r = Result { try EnFiles.add(sel, toZip: z) }
+                DispatchQueue.main.async {
+                    guard let s = self else { return }
+                    if case .failure(let e) = r { s.alert(e.localizedDescription) } else { s.note("In \(z.lastPathComponent) gelegt") }
+                    s.refresh()
+                }
+            }
+        case "Checksum":
+            let files = sel.filter { (try? $0.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true }
+            guard !files.isEmpty else { message("Erst Dateien markieren"); return }
+            openTool(EnChecksumWindow(self, files: files))
+        case "Share":
+            guard need() else { return }
+            NSSharingServicePicker(items: sel).show(relativeTo: NSRect(x: p.bounds.midX, y: p.bounds.midY, width: 1, height: 1), of: p, preferredEdge: .minY)
+        case "AirDrop":
+            guard need() else { return }
+            guard let air = NSSharingService(named: .sendViaAirDrop), air.canPerform(withItems: sel) else { message("AirDrop ist hier nicht verfügbar"); return }
+            air.perform(withItems: sel)
         case "Module":
             guard let id = c.args["NAME"]?.lowercased(), enModuleNames.contains(where: { $0.0 == id }) else { alert("Module braucht NAME=\"\(enModuleNames.map { $0.0 }.joined(separator: "|"))\""); return }
             var list = settings.arrange.moduleList
@@ -721,7 +779,7 @@ final class EnController: NSObject, NSWindowDelegate, NSOutlineViewDataSource, N
         ("Ansicht für diesen Ordner merken", "RememberView", "m", [.command, .shift]), ("Lister tauschen", "Swap", "s", [.command, .option]), ("Im anderen Lister zeigen", "Duplicate", "o", [.command, .option]),
         ("Mehrfach-Umbenennen …", "BatchRename", "r", [.command, .shift]), ("Ordner synchronisieren …", "Sync", "a", [.command, .shift]),
         ("Duplikate finden …", "Duplicates", "d", [.command, .shift]), ("Server (SFTP/FTP) …", "Server", "k", .command), ("Metadaten (EXIF) …", "Metadata", "m", [.command, .control]), ("Auswählen nach …", "SelectBy", "a", [.command, .control]),
-        ("Speicherplatz …", "SizeBrowser", "g", [.command, .control]), ("Terminal hier öffnen", "Terminal", "t", [.command, .control]), ("Kurzbefehle …", "Shortcuts", "k", [.command, .control]), ("In den Datei-Stack legen", "AddToStack", "b", [.command, .control]), ("Bilder bearbeiten …", "Images", "e", [.command, .control]), ("Audio-Tags …", "AudioTags", "y", [.command, .control]), ("Ordner-Überwachung …", "Watch", "o", [.command, .control]), ("Fenster zusammensetzen …", "Compose", "j", [.command, .control]), ("Neues Fenster", "NewWindow", "n", .command), ("Layout speichern …", "SaveLayout", "s", [.command, .shift]),
+        ("Speicherplatz …", "SizeBrowser", "g", [.command, .control]), ("Terminal hier öffnen", "Terminal", "t", [.command, .control]), ("Kurzbefehle …", "Shortcuts", "k", [.command, .control]), ("In den Datei-Stack legen", "AddToStack", "b", [.command, .control]), ("Bilder bearbeiten …", "Images", "e", [.command, .control]), ("Audio-Tags …", "AudioTags", "y", [.command, .control]), ("Ordner-Überwachung …", "Watch", "o", [.command, .control]), ("Fenster zusammensetzen …", "Compose", "j", [.command, .control]), ("Neue Datei …", "NewFile", "n", [.command, .control]), ("Entpacken", "Extract", "x", [.command, .control]), ("Prüfsummen …", "Checksum", "p", [.command, .control]), ("Spaltenansicht", "ToggleColumns", "l", [.command, .control]), ("Per AirDrop senden", "AirDrop", "r", [.command, .control]), ("Neues Fenster", "NewWindow", "n", .command), ("Layout speichern …", "SaveLayout", "s", [.command, .shift]),
         ("Aufträge anzeigen", "Queue", "j", .command), ("Pause / Fortsetzen", "PauseJobs", "p", [.command, .option]), ("Auftrag abbrechen", "CancelJob", ".", .command),
         ("Anpassen …", "Customize", ",", .command)]
     @objc func menuCommand(_ m: NSMenuItem) { if let c = m.representedObject as? String { run(c) } }

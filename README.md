@@ -56,6 +56,8 @@ Archive (zip, tar, gz, bz2, xz, 7z) öffnen sich per Doppelklick wie ein Ordner;
 
 „Extras → Metadaten (EXIF)“ (Ctrl+Cmd+M) zeigt alle Angaben der markierten Dateien (EXIF, IPTC, GPS, PDF, Musik und Video) – geschrieben auch in MP3, FLAC, WAV, AIFF, M4A, MP4 und MOV, macht daraus Finder-Tags, schreibt Titel, Autor, Stichwörter, Copyright und Aufnahmedatum in JPEG, PNG, TIFF, PSD und PDF und entfernt Aufnahmeort oder alle Metadaten. Bilddaten werden dabei nicht neu komprimiert, ersetzte Originale landen im Papierkorb.
 
+**Ordnergrößen** lassen sich in der Liste einblenden, Archive entpacken und ZIP-Archive ergänzen. Neue Datei, Alias, Symlink, **Prüfsummen** mit Vergleich, eine **Spaltenansicht** wie im Finder (Ctrl+Cmd+L), Teilen und AirDrop gibt es unter „Extras“ und per Rechtsklick.
+
 Dazu kommen: Auswählen nach Name, Typ, Größe und Alter, eine Speicherplatz-Ansicht mit den größten Ordnern und Dateien, „Terminal hier öffnen“, Favoriten per Rechtsklick, macOS-Kurzbefehle (auch als Knopf in der Leiste) und eine farbige Quelltext-Vorschau.
 
 Der **Datei-Stack** ist ein großes Feld rechts im Fenster: Dateien und Ordner aus beliebigen Orten (auch aus dem Finder) darauf ziehen und dann gemeinsam verschieben oder kopieren – per Knopf oder indem man den Stapel an „⠿ Stapel ziehen“ herauszieht. Sie bleibt über Neustarts erhalten.

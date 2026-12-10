@@ -987,6 +987,50 @@ if args.contains("--selftest") {
         check("EN Anordnung ohne Module ladbar", (try? JSONDecoder().decode(EnArrange.self, from: enc))?.moduleList == [] && s.layout.arrange?.moduleList == ["git"])
         try? FileManager.default.removeItem(at: d)
     }
+    do {
+        let fm = FileManager.default
+        let d = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("six-" + UUID().uuidString)
+        let sub = d.appendingPathComponent("ordner/tief"), out = d.appendingPathComponent("aus")
+        for u in [sub, out] { try! fm.createDirectory(at: u, withIntermediateDirectories: true) }
+        try! "abc".write(to: sub.appendingPathComponent("a.txt"), atomically: true, encoding: .utf8)
+        check("EN Ordnergröße", EnFiles.folderSize(d.appendingPathComponent("ordner")) == 3)
+        let f = try! EnFiles.newFile("neu.txt", in: d)
+        check("EN neue Datei überschreibt nicht", (try? EnFiles.newFile("neu.txt", in: d)) == nil)
+        let s = try! EnFiles.sums(sub.appendingPathComponent("a.txt"))
+        check("EN Prüfsummen", s.sha256 == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" && s.md5 == "900150983cd24fb0d6963f7d28e17f72"
+              && EnFiles.match(" " + s.sha1.uppercased() + "  a.txt", s) == "SHA-1" && EnFiles.match("00", s) == nil)
+        try! EnFiles.symlink(f, in: out); try! EnFiles.symlink(f, in: out); try! EnFiles.alias(f, in: out)
+        check("EN Verknüpfungen", (try? fm.contentsOfDirectory(atPath: out.path))?.count == 3 && (try? fm.destinationOfSymbolicLink(atPath: out.appendingPathComponent("neu.txt").path)) == f.path)
+        let zip = d.appendingPathComponent("p.zip")
+        let z = Process(); z.executableURL = URL(fileURLWithPath: "/usr/bin/zip"); z.arguments = ["-q", zip.path, "neu.txt"]; z.currentDirectoryURL = d; try! z.run(); z.waitUntilExit()
+        check("EN ZIP gleiche Namen bleiben", (try? EnFiles.add([f], toZip: zip)) == nil)
+        try! EnFiles.add([d.appendingPathComponent("ordner")], toZip: zip)
+        let got = try? EnFiles.unpack(zip, to: out), again = try? EnFiles.unpack(zip, to: out)
+        check("EN ZIP ergänzen und entpacken", got != nil && fm.fileExists(atPath: got!.appendingPathComponent("ordner/tief/a.txt").path) && fm.fileExists(atPath: got!.appendingPathComponent("neu.txt").path) && again != nil && again != got)
+        try? fm.removeItem(at: d)
+    }
+    do {
+        let fm = FileManager.default
+        let d = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("col-" + UUID().uuidString)
+        try! fm.createDirectory(at: d.appendingPathComponent("ordner/tief"), withIntermediateDirectories: true)
+        try! "x".write(to: d.appendingPathComponent("ordner/in.txt"), atomically: true, encoding: .utf8)
+        var s = EnSettings(); s.columnView = [true, false]; s.folderSizes = true; s.tabs = [[d.path], [d.path]]
+        let c = EnController(settings: s); c.window.contentView!.layoutSubtreeIfNeeded()
+        let p = c.panes[0], b = p.columnsView
+        func click(_ row: Int, _ column: Int) { b.selectRow(row, inColumn: column); b.sendAction() }
+        click(0, 0)
+        check("EN Spalten Ordner markiert", p.url.path == d.path && p.selection.map { $0.name } == ["ordner"])
+        click(1, 1)
+        check("EN Spalten eine Ebene tiefer", p.url.lastPathComponent == "ordner" && p.selection.map { $0.name } == ["in.txt"] && b.root.path == d.path)
+        p.read()
+        check("EN Spalten Neu einlesen behält", b.pickedURLs.map { $0.lastPathComponent } == ["in.txt"] && p.selection.count == 1)
+        p.go(d)
+        check("EN Spalten Wechsel setzt neu an", b.root.path == d.path && b.pickedURLs.isEmpty)
+        let until = Date().addingTimeInterval(3)
+        while p.items.first?.size != 1 && Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        check("EN Ordnergröße in der Liste", p.items.first?.size == 1)
+        c.window.close(); try? fm.removeItem(at: d)
+    }
     check("EN neue Befehle", ["ToggleMeta", "ToggleUtility", "ToggleDualTree", "Swap", "Duplicate", "Search"].allSatisfy { EnCommand($0) != nil })
     try? en_efm.removeItem(at: en_ed)
     print(fails == 0 ? "ALLE OK" : "\(fails) FEHLER"); exit(fails == 0 ? 0 : 1)

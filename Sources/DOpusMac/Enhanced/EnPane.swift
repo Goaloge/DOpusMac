@@ -4,7 +4,7 @@ struct EnItem {
     let url: URL
     let name: String
     let isDir: Bool
-    let size: Int
+    var size: Int
     let date: Date
     let kind: String
     var label = 0
@@ -56,6 +56,17 @@ final class EnPane: NSView, NSMenuDelegate, NSTableViewDataSource, NSTableViewDe
     var url: URL { tabs[tab] }
     private var s: EnSettings { owner!.settings }
     var flat = false
+    private(set) lazy var columnsView: EnColumnView = {
+        let b = EnColumnView(frame: .zero)
+        b.picked = { [weak self] folder, names in self?.pickedInColumns(folder, names) }
+        b.opened = { [weak self] in self?.openSelection() }
+        b.menu = table.menu
+        return b
+    }()
+    private weak var stackView: NSStackView?
+    private var fromColumns = false
+    var columnMode: Bool { owner != nil && s.columnView[side] && !flat }
+    private var sizes: [String: Int] = [:]
     private var flatCut = false, scan = 0, applying = false
     private var plainSort: [NSSortDescriptor] = []     // Sortierung für Ordner ohne eigene Ansicht
     var folderView: EnFolderView? { owner?.settings.folderViews[url.path] }
@@ -101,6 +112,7 @@ final class EnPane: NSView, NSMenuDelegate, NSTableViewDataSource, NSTableViewDe
         let st = NSStackView(views: [status]); st.edgeInsets = NSEdgeInsets(top: 3, left: 8, bottom: 3, right: 8)
         let v = NSStackView(views: [tabBar, path, crumbRow, scroll, st]); v.orientation = .vertical; v.spacing = 3; v.alignment = .leading
         v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v)
+        stackView = v
         NSLayoutConstraint.activate([v.topAnchor.constraint(equalTo: topAnchor, constant: 2), v.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2),
             v.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2), v.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2)]
             + [tabBar, path, crumbRow, scroll, st].map { $0.widthAnchor.constraint(equalTo: v.widthAnchor) })
@@ -140,7 +152,7 @@ final class EnPane: NSView, NSMenuDelegate, NSTableViewDataSource, NSTableViewDe
         layer?.backgroundColor = s.color("panel").cgColor
         applying = true; defer { applying = false }
         for c in table.tableColumns { table.removeTableColumn(c) }
-        for (id, title, w) in [("name", "Name", 180.0), ("size", "Größe", 62), ("date", "Geändert", 112), ("kind", "Art", 80)] where id == "name" || columns.contains(id) {
+        for (id, title, w) in [("name", "Name", 180.0), ("size", "Größe", 78), ("date", "Geändert", 112), ("kind", "Art", 80)] where id == "name" || columns.contains(id) {
             let c = NSTableColumn(identifier: .init(id)); c.title = title; c.width = w; c.minWidth = 40
             c.sortDescriptorPrototype = NSSortDescriptor(key: id, ascending: true)
             c.resizingMask = id == "name" ? [.autoresizingMask, .userResizingMask] : .userResizingMask
@@ -158,10 +170,49 @@ final class EnPane: NSView, NSMenuDelegate, NSTableViewDataSource, NSTableViewDe
         fittedWidth = 0; needsLayout = true
         buildBars(); table.reloadData(); grid.reloadData()
         table.selectRowIndexes(marked, byExtendingSelection: false)      // Spaltenumbau darf die Markierung nicht verlieren
+        showColumns()
+    }
+
+    /// Zwischen Liste/Symbolen und Spaltenansicht umschalten.
+    func showColumns() {
+        guard let v = stackView else { return }
+        let on = columnMode
+        if on && columnsView.superview == nil {
+            v.insertArrangedSubview(columnsView, at: 3)
+            columnsView.widthAnchor.constraint(equalTo: v.widthAnchor).isActive = true
+            columnsView.setContentHuggingPriority(.init(1), for: .vertical)
+        }
+        scroll.isHidden = on; filter.isHidden = on
+        if columnsView.superview != nil { columnsView.isHidden = !on }
+        if on { columnsView.showHidden = s.showHidden; if !fromColumns { columnsView.sync(url) } }
+    }
+    private func pickedInColumns(_ folder: URL, _ names: [String]) {
+        owner?.activate(self)
+        fromColumns = true; defer { fromColumns = false }
+        if folder.path != url.path { back.append(url); forward = []; tabs[tab] = folder; buildBars(); read(); owner?.paneMoved(self) }
+        let want = Set(names)
+        table.selectRowIndexes(IndexSet(items.indices.filter { want.contains(items[$0].name) }), byExtendingSelection: false)
+        updateStatus(); owner?.selectionChanged(self)
+    }
+
+    /// Ordnergrößen im Hintergrund nachtragen; ein neues Einlesen bricht ab.
+    private func measure() {
+        guard s.folderSizes, !flat else { return }
+        let g = scan, dirs = all.filter { $0.isDir }.map { $0.url }
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            for d in dirs {
+                guard let n = EnFiles.folderSize(d, cancelled: { self?.scan != g }) else { return }
+                DispatchQueue.main.async {
+                    guard let self = self, self.scan == g, let i = self.all.firstIndex(where: { $0.url.path == d.path }) else { return }
+                    self.sizes[d.path] = n; self.all[i].size = n; self.show(keep: Set(self.selection.map { $0.url.path }))
+                }
+            }
+        }
     }
 
     /// Tabs aus den Einstellungen neu laden (Layoutwechsel).
     func loadTabs() {
+        sizes = [:]
         tabs = s.tabs[side].map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
         tab = 0; back = []; forward = []; filter.stringValue = ""; flat = false
     }
@@ -241,7 +292,10 @@ final class EnPane: NSView, NSMenuDelegate, NSTableViewDataSource, NSTableViewDe
             all = try FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil, options: s.showHidden ? [] : [.skipsHiddenFiles])
                 .map { EnPane.item(url.appendingPathComponent($0.lastPathComponent), name: $0.lastPathComponent) }
         } catch { all = []; owner?.message(error.localizedDescription) }
+        if s.folderSizes { for i in all.indices where all[i].isDir { all[i].size = sizes[all[i].url.path] ?? -1 } }
         show(keep: keep)
+        measure()
+        if columnMode && !fromColumns { columnsView.sync(url) }
     }
     static func item(_ u: URL, name: String) -> EnItem {
         let keys: Set<URLResourceKey> = [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey, .localizedTypeDescriptionKey, .isPackageKey, .labelNumberKey]
@@ -280,7 +334,7 @@ final class EnPane: NSView, NSMenuDelegate, NSTableViewDataSource, NSTableViewDe
     var selection: [EnItem] { selectedIndexes.filter { $0 < items.count }.map { items[$0] } }
 
     func updateStatus() {
-        let sel = selection, bytes = sel.reduce(0) { $0 + $1.size }
+        let sel = selection, bytes = sel.reduce(0) { $0 + max(0, $1.size) }
         let free = (try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage ?? 0
         let f = ByteCountFormatter()
         status.stringValue = (sel.isEmpty ? "\(items.count) Objekte" : "\(sel.count) von \(items.count) markiert · \(f.string(fromByteCount: Int64(bytes)))") + " · \(f.string(fromByteCount: free)) frei" + (EnArchive.contains(url) ? " · Archiv (nur lesen)" : "") + (flat ? " · flache Ansicht" + (flatCut ? " (nur die ersten \(EnFlat.limit))" : "") : "")
@@ -331,7 +385,7 @@ final class EnPane: NSView, NSMenuDelegate, NSTableViewDataSource, NSTableViewDe
         let cell = NSTableCellView()
         let text: String
         switch id {
-        case "size": text = i.isDir ? "—" : ByteCountFormatter.string(fromByteCount: Int64(i.size), countStyle: .file)
+        case "size": text = i.isDir && !s.folderSizes ? "—" : i.size < 0 ? "…" : ByteCountFormatter.string(fromByteCount: Int64(i.size), countStyle: .file)
         case "date": text = EnPane.df.string(from: i.date)
         case "kind": text = i.kind
         default: text = i.name
@@ -392,6 +446,9 @@ final class EnPane: NSView, NSMenuDelegate, NSTableViewDataSource, NSTableViewDe
             for l in EnLabel.all { add("Farbmarke \(l.name)", "Label COLOR=\(l.name)") }
             add("Farbmarke entfernen", "Label COLOR=keine")
             m.addItem(.separator())
+            if selection.contains(where: { EnArchive.isArchive($0.url) && !$0.isDir }) { add("Entpacken", "Extract") }
+            if !selection.isEmpty { add("In ZIP-Archiv legen …", "AddToZip"); add("Alias anlegen", "MakeAlias"); add("Symlink anlegen", "MakeLink"); add("Prüfsummen …", "Checksum"); add("Teilen …", "Share"); add("Per AirDrop senden", "AirDrop") }
+            add("Neue Datei …", "NewFile"); m.addItem(.separator())
             if selection.contains(where: { EnImageJob.handles($0.url) }) { add("Bilder bearbeiten …", "Images") }
         if selection.contains(where: { EnAudioNames.handles($0.url) || $0.isDir }) { add("Audio-Tags …", "AudioTags") }
         if EnSwitch.admin.on {

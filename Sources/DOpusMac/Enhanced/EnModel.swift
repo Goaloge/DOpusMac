@@ -53,6 +53,8 @@ struct EnSettings: Codable, Equatable {
     var showUtility = false
     var utilityTab = 0
     var showStack = true
+    var folderSizes = false
+    var columnView = [false, false]
     var arrange = EnArrange()
     var fontSize = 13.0
     var iconSize = 20.0
@@ -86,7 +88,8 @@ struct EnSettings: Codable, Equatable {
         iconSize = v(.iconSize, s.iconSize); favorites = v(.favorites, s.favorites); tabs = v(.tabs, s.tabs)
         showViewBar = v(.showViewBar, s.showViewBar); showPathButtons = v(.showPathButtons, s.showPathButtons); dualTree = v(.dualTree, s.dualTree)
         showMeta = v(.showMeta, s.showMeta); showUtility = v(.showUtility, s.showUtility); utilityTab = v(.utilityTab, s.utilityTab)
-        showStack = v(.showStack, s.showStack); arrange = v(.arrange, s.arrange).checked
+        showStack = v(.showStack, s.showStack); folderSizes = v(.folderSizes, s.folderSizes); columnView = v(.columnView, s.columnView); if columnView.count != 2 { columnView = s.columnView }
+        arrange = v(.arrange, s.arrange).checked
         layouts = v(.layouts, s.layouts)
         contextMenu = v(.contextMenu, s.contextMenu); userMenu = v(.userMenu, s.userMenu); keys = v(.keys, s.keys); scripts = v(.scripts, s.scripts)
         servers = v(.servers, s.servers)
@@ -144,7 +147,7 @@ struct EnCommand: Equatable {
     var args: [String: String] = [:]
     var flags: Set<String> = []
     static let all = ["Back", "Forward", "Up", "Go", "Reload", "Copy", "Move", "MakeDir", "Rename", "Delete", "Undo", "Zip", "Open", "Reveal",
-        "CopyPath", "NewTab", "CloseTab", "ToggleTree", "TogglePreview", "ToggleDual", "ToggleVertical", "ToggleView", "ToggleHidden", "ToggleDualTree", "Flat", "RememberView", "ForgetView", "Label", "Thumbnails", "ToggleMeta", "ToggleUtility", "Queue", "PauseJobs", "CancelJob", "CancelAllJobs", "Search", "Swap", "Duplicate", "BatchRename", "Sync", "Duplicates", "NewWindow", "SaveLayout", "LoadLayout", "DeleteLayout", "Customize", "Retro", "Run", "Script", "Server", "Metadata", "SelectBy", "SizeBrowser", "Terminal", "AddFavorite", "RemoveFavorite", "Shortcuts", "Shortcut", "AddToStack", "Images", "AudioTags", "Watch", "Admin", "Compose", "Module"]
+        "CopyPath", "NewTab", "CloseTab", "ToggleTree", "TogglePreview", "ToggleDual", "ToggleVertical", "ToggleView", "ToggleHidden", "ToggleDualTree", "Flat", "RememberView", "ForgetView", "Label", "Thumbnails", "ToggleMeta", "ToggleUtility", "Queue", "PauseJobs", "CancelJob", "CancelAllJobs", "Search", "Swap", "Duplicate", "BatchRename", "Sync", "Duplicates", "NewWindow", "SaveLayout", "LoadLayout", "DeleteLayout", "Customize", "Retro", "Run", "Script", "Server", "Metadata", "SelectBy", "SizeBrowser", "Terminal", "AddFavorite", "RemoveFavorite", "Shortcuts", "Shortcut", "AddToStack", "Images", "AudioTags", "Watch", "Admin", "Compose", "Module", "FolderSizes", "ToggleColumns", "Extract", "AddToZip", "NewFile", "MakeLink", "MakeAlias", "Checksum", "Share", "AirDrop"]
     init?(_ text: String) {
         var tokens: [String] = [], cur = "", quoted = false, has = false
         for ch in text {
